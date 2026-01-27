@@ -33,6 +33,14 @@ Note, there may or may not be a partition table depending on the game. The Parti
 always ignores sector 0. The upshot of this is you always have to refer to the disk (or its image) in a raw mode. I.e. /dev/sdg and not with /dev/sdg1, etc. If a disk image
 is made, it too has to start the copy at sector 0 of the disk. I.e. `dd if=/dev/sdg of=disk.img` instead of `dd if=/dev/sdg1 of=disk.img`.
 
+# Beware
+
+I have learned S.F. Rush (and possibly one other game) were shipped with what was probably the Beta version of the filesystem. The header version is 1.1 for SFRush and the
+version of header I have a record for is 1.7. I have no records of what games shipped with what version of filesystem. I believe what was expected to happen should game images
+need updating, is the whole game would be rebuilt with the latest stuff and the drive re-authored from scratch, so there was never any issue with having different versions of
+filesystems in the field that need updating. I.e. any updates would simply swap the drive with a new one with new s/w. I don't know what will happen if afsys makes updates to
+a game disk with anything other than version 1.7 headers on it. It might work fine on the game or it might not. YMMV. Good luck with it.
+
 # Examples
 
 Here is a technique one might use to extract all the files off a game disk image. First create an empty directory and cd into it:
