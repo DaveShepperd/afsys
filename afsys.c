@@ -15,6 +15,7 @@
 #include <sys/types.h>
 #include <utime.h>
 #include <time.h>
+#include <locale.h>
 
 #include "config.h"
 #include "os_proto.h"
@@ -23,6 +24,7 @@
 #include "fsys.h"
 #include "nsprintf.h"
 #include "h_hdparse.h"
+#include "version.h"
 
 char *image_name;
 int default_copies = 1;
@@ -461,7 +463,7 @@ static int get_lbas(const char *fname, U32 *lbas)
 
 static FsysGSetHB home_block;
 
-static int get_home_block(QioIOQ *ioq, const char *virt)
+static int get_home_block(QioIOQ *ioq, const char *virt, int dowhat)
 {
     int sts;
     int gotioq=0;
@@ -474,7 +476,7 @@ static int get_home_block(QioIOQ *ioq, const char *virt)
             printf("No more IOQ's\n");
             return -1;
         }
-        sts = qiow_open(ioq, "/rd0", O_RDWR);
+		sts = qiow_open(ioq, "/rd0", (dowhat& (DO_DIR | DO_TOUNIX)) ? O_RDONLY : O_RDWR);
         if (QIO_ERR_CODE(sts))
         {
             sho_qio_err(sts, "Error opening /rd0:");
@@ -483,7 +485,7 @@ static int get_home_block(QioIOQ *ioq, const char *virt)
         }
         gotioq = 1;
     }
-    sts = fsys_gethomeblk(ioq, "/d0", &home_block);
+    sts = fsys_gethomeblk(ioq, "/d0", &home_block, (dowhat&(DO_DIR|DO_TOUNIX)));
     while (!sts) sts = ioq->iostatus;
     if (QIO_ERR_CODE(sts))
     {
@@ -514,7 +516,7 @@ int is_boot_file(const char *fname)
     return sts;
 }
 
-static int mark_home_block( unsigned long time, U32 *lbas, int which_boot )
+static int mark_home_block( unsigned long time, U32 *lbas, int which_boot, int dowhat )
 {
     FsysHomeBlock *hb;
     U32 *lp, cksum;
@@ -528,7 +530,7 @@ static int mark_home_block( unsigned long time, U32 *lbas, int which_boot )
         printf("No more IOQ's\n");
         return -1;
     }
-    ii = qiow_open(ioq, "/rd0", O_RDWR);
+    ii = qiow_open(ioq, "/rd0", (dowhat&(DO_DIR|DO_TOUNIX)) ? O_RDONLY : O_RDWR);
     if (QIO_ERR_CODE(ii))
     {
         sho_qio_err(ii, "Error opening /rd0:");
@@ -536,7 +538,7 @@ static int mark_home_block( unsigned long time, U32 *lbas, int which_boot )
         return ii;
     }
     ioq->timeout = 1000000;                /* apply a 1 second timeout */
-    ii = get_home_block(ioq, "/d0");
+    ii = get_home_block(ioq, "/d0", dowhat);
     if (QIO_ERR_CODE(ii))
     {
         sho_qio_err(ii, "Found no valid home blocks:");
@@ -614,14 +616,14 @@ static void print_mkb(const char *prefix, int amt, const char *suffix)
     return;
 }
 
-static void upd_boot(const char *fname, int which_boot)
+static void upd_boot(const char *fname, int which_boot, int dowhat)
 {
     U32 lbas[3];
     int sts;
     sts = get_lbas(fname, lbas);
     if (sts == sizeof(lbas))
     {
-        sts = mark_home_block(0, lbas, which_boot);
+        sts = mark_home_block(0, lbas, which_boot, dowhat);
         if (sts)
         {
             sho_qio_err(sts, "Error writing home block\n");
@@ -794,7 +796,7 @@ static int unix_to_game(const char *game_name, const char *unix_name, int ncopie
         {
             printf("Updating boot block. Entry %d\n", -ncopies);
         }
-        upd_boot(game_name, -ncopies);
+        upd_boot(game_name, -ncopies, dowhat);
     }
     return 0;
 }
@@ -1046,7 +1048,7 @@ static int do_it(int dowhat, ParseUnion *pf, FILE *ofp)
             if (puv->v.phys) phys = puv->v.phys;
             if (puv->v.virt) virt = puv->v.virt;
         }
-        sts = fsys_mountw(phys, virt);
+        sts = fsys_mountw(phys, virt, (dowhat&(DO_DIR|DO_TOUNIX)));
         if (QIO_ERR_CODE(sts) && sts != FSYS_MOUNT_MOUNTED)
         {
             snprintf(emsg, sizeof(emsg), "Unable to mount %s on %s", virt, phys);
@@ -1063,7 +1065,13 @@ static int do_it(int dowhat, ParseUnion *pf, FILE *ofp)
             sts = afsys_dir(fmt, ofp);
             break;
         }
-        aname = pf->f.game_name;
+		aname = pf->f.game_name;
+		if ( !aname )
+		{
+			fprintf(err_status, "No filename(s) to copy provided. Need to provide aname= and uname= or -c <path>\n");
+			sts = 1;
+			break;
+		}
         if (strncmp(aname, "/d0/", 4) != 0)
         {
             int len;
@@ -1276,20 +1284,22 @@ static int get_record(FILE *ifp, const char *pipe_name, char *outp, int osize)
 
 static void help_him(void)
 {
-    fputs("Usage: afsys [-s name] [-c name] [[-F] [-Dn] [-l[qf]] -t[|-u] [-f] [-Cn] [-q]"
+	printf("afsys Version %s\n", VERSION);
+    fputs("Usage: afsys"
 #if HOST_BOARD_CLASS && ((HOST_BOARD & HOST_BOARD_CLASS) == I86_PC)
-          " -U path [-PN]"
+          " -U path [-P|-N]"
 #else
-          " [-Un]"
+          " -Un"
 #endif
-          " a=name u=name]\n", stdout);
+		  " [-s name] [-c name] [[-F] [-Dn] [-l[qf]] [-t]|[-u] [-f] [-q]"
+          " [a=name] [u=name]\n", stdout);
     fputs("where  -F       initialize the Atari volume\n", stdout);
     fputs("       -c name  read commands from file 'name'. Can be fifo. ('-' means stdin).\n", stdout);
     fputs("       -s name  write command status to file 'name'.\n", stdout);
 #if HOST_BOARD_CLASS && ((HOST_BOARD & HOST_BOARD_CLASS) != I86_PC)
     fputs("       -Un      'n' is 0 or 1 for unit (drive) 0 or 1 (default=0)\n", stdout);
 #else
-    fputs("       -U path  path to Atari disk or image file. REQUIRED parameter (i.e. /dev/sdj or /bla-bla/fubar.img)\n", stdout);
+    fputs("       -U path  path to Atari disk or image file. REQUIRED parameter (i.e. /dev/sdj or <path>/fubar.img)\n", stdout);
     fputs("       -P       Expect partition table on disk or in image file\n", stdout);
     fputs("       -N       Do not put or use partition table on disk or in image file\n", stdout);
 #endif
@@ -1300,7 +1310,7 @@ static void help_him(void)
     fputs("                 (A single dash, '-', means use stdin or stdout)\n", stdout);
     fputs("       -t       copy Unix file _TO_ Atari filesystem\n", stdout);
     fputs("       -u       copy Unix file _FROM_ Atari filesystem\n", stdout);
-    fputs("                 (There must be either a -t or -u but not both\n", stdout);
+    fputs("                 (If not asking for directory, there must be a filename [a= or u= or -c] and either a -t or -u but not both.)\n", stdout);
     fputs("       -f       Ignore file dates/sizes. Copy them anyway.\n", stdout);
     fputs("       -l       Get directory listing of Atari filesystem\n", stdout);
     fputs("       -ll      Get extended directory listing of Atari filesystem\n", stdout);
@@ -1309,7 +1319,7 @@ static void help_him(void)
     fputs("       -q       Don't output anything to stdout\n", stdout);
 }
 
-extern int ide_init(void);
+extern int ide_init(int readOnly);
 
 int main(int argc, char *argv[])
 {
@@ -1570,11 +1580,11 @@ int main(int argc, char *argv[])
     }
 #endif
     qio_init();
-    ide_init();
+    ide_init((dowhat&(DO_DIR|DO_TOUNIX))?1:0);
     fsys_init();
     if ( !(dowhat&DO_INIT) )
     {
-        sts = get_home_block(0, "/d0");
+        sts = get_home_block(0, "/d0", dowhat);
         if (QIO_ERR_CODE(sts))
         {
             sho_qio_err(sts, "Unable to get home block");
@@ -1644,7 +1654,7 @@ int main(int argc, char *argv[])
         {
             if ((dowhat&(DO_TOATARI|DO_TOUNIX)) == (DO_TOATARI|DO_TOUNIX))
             {
-                fprintf(stderr, "Can't have both -t and -f\n");
+                fprintf(stderr, "Can't have both -t and -u\n");
                 if (!(dowhat&DO_QUIETLY)) help_him();
                 return 4;
             }
@@ -1656,6 +1666,12 @@ int main(int argc, char *argv[])
             {
                 atari_name = unix_name;
             }
+			if ( (!atari_name || !unix_name) && !pipe_name )
+			{
+				fprintf(stderr, "Need to provide a filename with -t and -u either via a=<name> and/or u=<name> or -c <path>\n");
+				if (!(dowhat&DO_QUIETLY)) help_him();
+				return 4;
+			}
         }
         else if (!(dowhat&DO_DELETE))
         {

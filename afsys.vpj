@@ -244,6 +244,7 @@
 			<F N="qio_errs.h"/>
 			<F N="reent.h"/>
 			<F N="st_proto.h"/>
+			<F N="version.h"/>
 		</Folder>
 		<Folder
 			Name="Resource Files"

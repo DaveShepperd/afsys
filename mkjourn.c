@@ -202,7 +202,7 @@ static int mark_home_block( unsigned long time, U32 *lbas ) {
     return 0;
 }
 
-extern int ide_init(void);
+extern int ide_init(int readOnly);
 extern int validate_freelist(int checkall);
 
 int main(int argc, char *argv[]) {
@@ -224,7 +224,7 @@ int main(int argc, char *argv[]) {
 	return 1;
     }
     qio_init();
-    ide_init();
+    ide_init(0);
     fsys_init();
     sts = get_home_block(0, "/d0");
     if (QIO_ERR_CODE(sts)) {

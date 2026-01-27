@@ -688,6 +688,7 @@ typedef struct fsys_volume {
 #endif
     uint32_t total_free_clusters;	/* number of available clusters */
     uint32_t total_alloc_clusters;	/* number of used clusters */
+    uint16_t hb_major, hb_minor;	/* from home block */
 #if FSYS_TIGHT_MEM
     FsysRetPtr *rp_pool;		/* ptr to preallocated pool of retrieval pointers */
     int rp_pool_size;			/* number of entries in remaining in pool */
@@ -933,7 +934,8 @@ typedef struct fsys_gsethb {
  *	virt - null terminated string with name of virtual device
  *	home - pointer to FsysGSetHB. The member 'copy' must be set
  *		to a number from 0 to FSYS_MAX_ALTS-1 to indicate
- *		which home block to begin the search.
+ *  	which home block to begin the search.
+ *  readonly - bool indicating to open dvc read-only
  *	hb->parts can be set ahead of time to setup the partition
  *		table information (i.e. this function does a
  *		fsys_partition() call with the contents of hb->parts
@@ -952,7 +954,7 @@ typedef struct fsys_gsethb {
  *			are in use.
  *		homeblk - contents of home block.
  */
-extern int fsys_gethomeblk(QioIOQ *ioq, const char *virt, FsysGSetHB *home);
+extern int fsys_gethomeblk(QioIOQ *ioq, const char *virt, FsysGSetHB *home, int readonly);
 #endif				/* FSYS_INCLUDE_HB_READER */
 
 /************************************************************
@@ -965,7 +967,8 @@ extern int fsys_gethomeblk(QioIOQ *ioq, const char *virt, FsysGSetHB *home);
  *	what - null terminated string with name of virtual device
  *	tmp - pointer to scratch memory required for mount task.
  *	tmpsize - size of tmp area in chars. Must be at least as large
- *		as sizeof(struct stat)
+ *  	as sizeof(struct stat)
+ *  readonly - bool indicating to open dvc readonly
  *
  * At exit:
  *	ioq->iostatus will be set to success or failure code when mount
@@ -976,7 +979,7 @@ extern int fsys_gethomeblk(QioIOQ *ioq, const char *virt, FsysGSetHB *home);
  *		if not queued. Completion routine, if one specified, will be
  *		when mount completes.
  */
-extern int fsys_mount(QioIOQ *ioq, const char *where, const char *what, U32 *tmp, int tmpsize);
+extern int fsys_mount(QioIOQ *ioq, const char *where, const char *what, U32 *tmp, int tmpsize, int readonly);
 
 /************************************************************
  * fsys_mountw - volume mount. This function queue's the volume
@@ -989,20 +992,7 @@ extern int fsys_mount(QioIOQ *ioq, const char *where, const char *what, U32 *tmp
  * At exit:
  *	returns 0 if success or one of FSYS_MOUNT_xxx if error.
  */
-extern int fsys_mountw(const char *where, const char *what);
-
-/************************************************************
- * fsys_mountw - volume mount. This function queue's the volume
- * mount primitive and waits for its completion.
- * 
- * At entry:
- *	where - null terminated string with name of physical device 
- *	what - null terminated string with name of virtual device
- *
- * At exit:
- *	returns 0 if success or one of FSYS_MOUNT_xxx if error.
- */
-extern int fsys_mountw(const char *where, const char *what);
+extern int fsys_mountw(const char *where, const char *what, int readonly);
 
 /************************************************************
  * fsys_mountwcb - volume mount. This function queue's the volume
@@ -1014,13 +1004,14 @@ extern int fsys_mountw(const char *where, const char *what);
  *	wait - pointer to function to be called while waiting. This
  *		function is passed a single parameter which is a number
  *		from 0 to 99 representing the percentage of the mount
- *		that is complete.
+ *  	that is complete.
+ *  readonly - bool indicating to open dvc readonly
  *
  * At exit:
  *	returns 0 if success or one of FSYS_MOUNT_xxx if error.
  */
 extern int fsys_mountwcb(const char *where, const char *what,
-    			 void (*wait)(int));
+    			 void (*wait)(int), int readonly);
 
 /************************************************************
  * fsys_initfs - initialize volume. This function writes all the

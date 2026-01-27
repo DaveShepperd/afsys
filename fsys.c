@@ -1432,23 +1432,26 @@ static int hashit(const char *string)
 }
 #endif
 
-static void insert_ent(FsysDirEnt **hash, FsysDirEnt *new) /* insert into hash table */
+static void insert_ent(FsysDirEnt **hash, FsysDirEnt *newDir) /* insert into hash table */
 {
     FsysDirEnt *cur, **prev;
 #if FSYS_DIR_HASH_SIZE > 1
     int hashv;
-    hashv = hashit(new->name);      /* compute a hash value */
+    hashv = hashit(newDir->name);      /* compute a hash value */
     prev = hash + hashv;        /* record insertion point */
 #else
     prev = hash;
 #endif
     while ((cur = *prev))     /* walk the chain */
     {
-        if (strcmp(cur->name, new->name) > 0) break;
+        if (strcmp(cur->name, newDir->name) > 0)
+			break;
         prev = &cur->next;
     }
-    *prev = new;            /* old guy points to new one */
-    new->next = cur;            /* new one points to next guy */
+    *prev = newDir;            /* old guy points to new one */
+    newDir->next = cur;        /* new one points to next guy */
+/*	printf("insert_ent(): Inserted into %p at index %d (%p) fid=0x%08lX, '%s'\n",
+		   hash, hashv, prev, newDir->gen_fid, newDir->name); */
     return;             /* and that is all there is to it */
 }
 
@@ -3120,6 +3123,31 @@ static int fsys_mkdir( QioIOQ *ioq, const char *name, int mode )
 }
 #endif
 
+#if 0
+static void dump_ramdir(const char *title, FsysDirEnt **dir)
+{
+	int ii, any;
+	FsysDirEnt *dent;
+	printf("%s, dir=%p\n", title, dir);
+	for (any=ii=0; ii < FSYS_DIR_HASH_SIZE; ++ii)
+	{
+		if ( (dent=dir[ii]) )
+		{
+			printf("\t%2d: ",ii);
+			while ( dent )
+			{
+				printf(" '%s'", dent->name);
+				dent = dent->next;
+			}
+			printf("\n");
+			++any;
+		}
+	}
+	if ( !any )
+		printf("\tEmpty\n");
+}
+#endif
+
 static int mk_ramdir(FsysVolume *vol)
 {
     uint8_t *s, *lim, gen;
@@ -3137,7 +3165,6 @@ static int mk_ramdir(FsysVolume *vol)
         return 1;
     }
     s = (unsigned char *)vol->buff;
-#if 1
     lim = s + vol->rw_amt;
     qty = totstr = 0;           /* start with nothing */            
     while (s < lim)           /* walk the list to get lengths and counts */
@@ -3146,7 +3173,8 @@ static int mk_ramdir(FsysVolume *vol)
         if (!fid) break;        /* fid of 0 is end of list */
         s += 4;             /* skip fid and generation number */
         len = *s++;
-        if (!len) len = 256;
+        if (!len)
+			len = 256;
         totstr += len;
         ++qty;
         s += len;
@@ -3161,6 +3189,7 @@ static int mk_ramdir(FsysVolume *vol)
     strings = (unsigned char *)(inddir + qty);
 
     s = (unsigned char *)vol->buff;
+/*	dump_ramdir("mk_ramdir(): entries before adds:", dir); */
     while (s < lim)
     {
         fid = (s[2]<<16) | (s[1]<<8) | *s;
@@ -3168,7 +3197,8 @@ static int mk_ramdir(FsysVolume *vol)
         s += 3;
         gen = *s++;
         len = *s++;
-        if (!len) len = 256;
+        if (!len)
+			len = 256;
         if (gen)
         {
             strcpy((char *)strings, (char *)s);
@@ -3178,43 +3208,24 @@ static int mk_ramdir(FsysVolume *vol)
             {
                 rfh = fsys_find_ramfh(vol, fid);    /* point to file header */
                 inddir->gen_fid = (gen<<FSYS_DIR_GENSHF) | fid;
+				insert_ent(dir, inddir);    /* put filename into directory */
+				++inddir;
             }
-            insert_ent(dir, inddir);    /* put filename into directory */
-            ++inddir;
+			else
+			{
+/*				printf("mk_ramdir(): Skipped fid 0x%06lX because out of bounds of 0x%06X for '%s'\n",
+					   fid, vol->files_ffree, inddir->name ); */
+			}
             strings += len;
         }
+		else
+        {
+/*			printf("mk_ramdir(): Skipped '%s' because gen=%d, expected > 0. fid=0x%06lX\n",
+				   strings, gen, fid ); */
+        }
         s += len;
     }
-#else
-    lim = s + vol->rw_amt;
-    while (s < lim)           /* walk the list to get lengths and counts */
-    {
-        totstr = 0;             /* start with nothing */            
-        fid = (s[2]<<16) | (s[1]<<8) | *s;
-        if (!fid) break;        /* fid of 0 is end of list */
-        s += 3;
-        gen = *s++;
-        len = *s++;
-        if (!len) len = 256;
-        inddir = (FsysDirEnt *)QMOUNT_ALLOC(vol, len+   /* room for string */
-                                            sizeof(FsysDirEnt)); /* room for directory item */
-        if (!inddir)
-        {
-            vol->status = FSYS_MOUNT_NOMEM;
-            return 1;
-        }
-        strings = (unsigned char *)(inddir + 1);
-        strcpy((char *)strings, (char *)s);
-        inddir->name = (char *)strings;
-        inddir->fid = 0;        /* assume invalid entry */
-        if (fid < vol->files_ffree)   /* fid is in bounds */
-        {
-            inddir->gen_fid = (gen<<FSYS_DIR_GENSHF) | fid;
-        }
-        insert_ent(dir, inddir);    /* put filename into directory */
-        s += len;
-    }
-#endif
+/*	dump_ramdir("mk_ramdir(): entries after adds:", dir); */
     return 0;
 }
 
@@ -3314,8 +3325,11 @@ static int mk_ramfh(FsysVolume *vol, FsysRamFH *rfh)
     vol->total_alloc_clusters += nblk;
     rfh->valid = 1;
 #if !FSYS_READ_ONLY
-    rfh->fh_upd = (FSYS_FH_FLAGS_OPEN&hdr->flags) ? 1 : 0;
-    rfh->fh_new = (FSYS_FH_FLAGS_NEW&hdr->flags) ? 1 : 0;
+	if ( vol->hb_major > 1 || (vol->hb_major == 1 && vol->hb_minor > 1) )
+	{
+		rfh->fh_upd = (FSYS_FH_FLAGS_OPEN & hdr->flags) ? 1 : 0;
+		rfh->fh_new = (FSYS_FH_FLAGS_NEW&hdr->flags) ? 1 : 0;
+	}
 #endif
     return 0;
 }
@@ -5747,6 +5761,8 @@ static void fsys_qmount(QioIOQ *ioq)
                     goto clean_up;
                 }
                 memcpy(vol->index_lbas, hb->index, sizeof(U32)*FSYS_MAX_ALTS);
+				vol->hb_major = hb->hb_major;
+				vol->hb_minor = hb->hb_minor;
 #if FSYS_INCLUDE_BOOT_MARKERS
                 memcpy(vol->boot_lbas[0], hb->boot, sizeof(U32)*FSYS_MAX_ALTS);
                 memcpy(vol->boot_lbas[1], hb->boot1, 3*sizeof(U32)*FSYS_MAX_ALTS);
@@ -6563,7 +6579,7 @@ static void hb_rdr(QioIOQ *mioq)
     return;
 }
 
-int fsys_gethomeblk(QioIOQ *ioq, const char *virt, FsysGSetHB *home)
+int fsys_gethomeblk(QioIOQ *ioq, const char *virt, FsysGSetHB *home, int readonly)
 {
     FsysVolume *vol;
     const QioDevice *d;
@@ -6581,7 +6597,7 @@ int fsys_gethomeblk(QioIOQ *ioq, const char *virt, FsysGSetHB *home)
     {
         return(ioq->iostatus = QIO_NOTOPEN);
     }
-    if (prc_get_astlvl() < 0) ide_init();   /* make sure drive is init'd */
+    if (prc_get_astlvl() < 0) ide_init(readonly);   /* make sure drive is init'd */
     d = qio_lookupdvc(virt);            /* see if our mount point is installed */
     if (!d) return(ioq->iostatus = FSYS_MOUNT_NSV);    /* no such volume */
     vol = (FsysVolume *)d->private;     /* get ptr to our volume */
@@ -6757,7 +6773,7 @@ static void mcom1(QioIOQ *mioq)
  *	returns  FSYS_MOUNT_xxx if other errors.
  */
 
-int fsys_mount(QioIOQ *ioq, const char *where, const char *what, U32 *tmp, int tmpsize)
+int fsys_mount(QioIOQ *ioq, const char *where, const char *what, U32 *tmp, int tmpsize, int readonly)
 {
     FsysVolume *vol;
     const QioDevice *d;
@@ -6769,7 +6785,7 @@ int fsys_mount(QioIOQ *ioq, const char *where, const char *what, U32 *tmp, int t
     {
         return(ioq->iostatus = QIO_INVARG);    /* invalid parameter */
     }
-    if (prc_get_astlvl() < 0) ide_init(); /* make sure drive is init'd */
+    if (prc_get_astlvl() < 0) ide_init(readonly); /* make sure drive is init'd */
     d = qio_lookupdvc(what);        /* see if our mount point is installed */
     if (!d) return(ioq->iostatus = FSYS_MOUNT_NSV);    /* no such volume */
     vol = (FsysVolume *)d->private; /* get ptr to our volume */
@@ -6798,14 +6814,14 @@ int fsys_mount(QioIOQ *ioq, const char *where, const char *what, U32 *tmp, int t
     return sts;
 }
 
-static int mountwcb(const char *where, const char *what, void (*wait)(int))
+static int mountwcb(const char *where, const char *what, void (*wait)(int), int readonly)
 {
     QioIOQ *ioq;
     int sts;
     struct stat lst;
 
     ioq = qio_getioq();
-    sts = fsys_mount(ioq, where, what, (U32 *)&lst, sizeof(lst));
+    sts = fsys_mount(ioq, where, what, (U32 *)&lst, sizeof(lst), readonly);
 #if KICK_THE_DOG
     {
         int pcnt;
@@ -6848,7 +6864,7 @@ static int mountwcb(const char *where, const char *what, void (*wait)(int))
  *	returns  FSYS_MOUNT_xxx if other errors.
  */
 
-int fsys_mountwcb(const char *where, const char *what, void (*wait)(int))
+int fsys_mountwcb(const char *where, const char *what, void (*wait)(int), int readonly)
 {
 #if defined(FSYS_SEARCH_FOR_DISK) && FSYS_SEARCH_FOR_DISK
     char tmp_where[64], *cp;
@@ -6865,13 +6881,13 @@ int fsys_mountwcb(const char *where, const char *what, void (*wait)(int))
         for (; ii < NUM_HDRIVES; ++ii)
         {
             *cp = '0' + ii;
-            sts = mountwcb(tmp_where, what, wait);
+            sts = mountwcb(tmp_where, what, wait, readonly);
             if (!QIO_ERR_CODE(sts) || sts == FSYS_MOUNT_MOUNTED) return sts;
         }
         return sts;
     }
 #endif
-    return mountwcb(where, what, wait);
+    return mountwcb(where, what, wait, readonly);
 }
 
 /*****************************************************************
@@ -6879,16 +6895,17 @@ int fsys_mountwcb(const char *where, const char *what, void (*wait)(int))
  *
  * At entry:
  *	where - null terminated string with name of physical device 
- *	what - null terminated string with name of virtual device
+ *  what - null terminated string with name of virtual device
+ *  readonly - bool indicating to open dvc readonly
  *
  * At exit:
  *	returns  0 if volume is successfully mounted.
  *	returns  FSYS_MOUNT_xxx if other errors.
  */
 
-int fsys_mountw(const char *where, const char *what)
+int fsys_mountw(const char *where, const char *what, int readonly)
 {
-    return mountwcb(where, what, 0);
+    return mountwcb(where, what, 0, readonly);
 }
 
 #if !FSYS_READ_ONLY 
@@ -9031,12 +9048,14 @@ static int fsys_readdir( QioIOQ *ioq, void *dirp, void *directp )
 
     dp = (FsysDIR *)dirp;
     direct = (struct fsys_direct *)directp;
-    if (dp->current) dp->current = dp->current->next;
+    if (dp->current)
+		dp->current = dp->current->next;
     if (!dp->current)
     {
         for (;dp->entry < FSYS_DIR_HASH_SIZE; ++dp->entry)
         {
-            if ((dp->current = dp->hash[dp->entry])) break;
+            if ((dp->current = dp->hash[dp->entry]))
+				break;
         }
         ++dp->entry;            /* this always needs bumping, even if we found one */
     }
@@ -10230,7 +10249,7 @@ static void mvb_display(int pcnt)
 }
     #endif
 
-static int sel_and_mount(char *rawfn, char *volfn, Walker *walk, const struct menu_d *smp)
+static int sel_and_mount(char *rawfn, char *volfn, Walker *walk, const struct menu_d *smp, int readonly)
 {
     int active, sts;
     static int been_here;

@@ -56,7 +56,32 @@ static void dmp_line(FsysRamFH *rfh, int fmt, U32 fid, const char *path, const c
     }
 }
 
-static void dump_dir(FsysRamFH *rfh, const char *path, int oformat, FILE *ofp)
+#if 0
+static void dump_ramdir(const char *title, FsysDirEnt **dir)
+{
+	int ii, any;
+	FsysDirEnt *dent;
+	printf("%s, dir=%p\n", title, dir);
+	for (any=ii=0; ii < FSYS_DIR_HASH_SIZE; ++ii)
+	{
+		if ( (dent=dir[ii]) )
+		{
+			printf("\t%2d: ",ii);
+			while ( dent )
+			{
+				printf(" '%s'", dent->name);
+				dent = dent->next;
+			}
+			printf("\n");
+			++any;
+		}
+	}
+	if ( !any )
+		printf("\tEmpty\n");
+}
+#endif
+
+static void dump_dir(int nest, FsysRamFH *rfh, const char *path, int oformat, FILE *ofp)
 {
     FsysRamRP *rp;
     FsysDirEnt **hash, *dir;
@@ -64,7 +89,12 @@ static void dump_dir(FsysRamFH *rfh, const char *path, int oformat, FILE *ofp)
     int jj, dire;
     struct tm *ftv;
     char ftim[64];
-
+#if 0
+	char title[132];
+	
+	snprintf(title,sizeof(title),"dump_dir(): Entered: nest=%d, path='%s'", nest, path);
+	dump_ramdir(title, rfh->directory);
+#endif
     for (dire=0; dire < FSYS_DIR_HASH_SIZE; ++dire)
     {
         hash = rfh->directory + dire;
@@ -73,6 +103,14 @@ static void dump_dir(FsysRamFH *rfh, const char *path, int oformat, FILE *ofp)
         {
             FsysRamFH *lrfh;
 
+#if 0
+			printf("dump_dir(): nest=%d, dire=%3d, dir->gen_fid=%08lX, masked=0x%08lX, next=%p\n",
+				   nest,
+				   dire,
+				   dir->gen_fid,
+				   (dir->gen_fid & FSYS_DIR_FIDMASK),
+				   dir->next);
+#endif
             lrfh = fsys_find_ramfh(volumes, (dir->gen_fid & FSYS_DIR_FIDMASK));
             copies = 0;
             for (jj=0; jj < FSYS_MAX_ALTS; ++jj)
@@ -146,7 +184,7 @@ static void dump_dir(FsysRamFH *rfh, const char *path, int oformat, FILE *ofp)
                     strcpy(newpath, path);
                     strcat(newpath, dir->name);
                     strcat(newpath, "/");
-                    dump_dir(lrfh, newpath, oformat, ofp);
+                    dump_dir(nest+1, lrfh, newpath, oformat, ofp);
                     free(newpath);
                 }
                 else
@@ -200,8 +238,10 @@ int afsys_dir(int format, FILE *ofp)
             for (ii=0; ii < fl->items; ++ii)
             {
                 rfh = fsys_find_ramfh(volumes, idx);
-                printf("%4d, %5d.%2d: %08lX %08lX %08lX, rfh=%08lX Dir=%08lX\n",
-                       grp, idx, ii, lba[0], lba[1], lba[2], (U32)rfh, rfh ? (U32)rfh->directory : 0);
+#if 0
+                printf("%4d, %5d.%3d (0x%06X): %08lX %08lX %08lX, rfh=%08lX Dir=%08lX\n",
+                       grp, idx, ii, idx, lba[0], lba[1], lba[2], (U32)rfh, rfh ? (U32)rfh->directory : 0);
+#endif
                 lba += FSYS_MAX_ALTS;
                 ++idx;
             }
@@ -223,7 +263,7 @@ int afsys_dir(int format, FILE *ofp)
         }
 #endif
     }
-    dump_dir(fsys_find_ramfh(volumes, 2), "", format, ofp); /* start dumping the root directory */
+    dump_dir(0,fsys_find_ramfh(volumes, 2), "", format, ofp); /* start dumping the root directory */
     used = volumes[0].total_alloc_clusters;
     used_mb = (used + 1024-1)/(2*1024);
     free = volumes[0].total_free_clusters;

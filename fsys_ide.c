@@ -528,7 +528,7 @@ static void computeRawDiskSize(Pinfo *info)
     }
 }
 
-static int find_part(Pinfo *info)
+static int find_part(Pinfo *info, int readOnly)
 {
     int fd, sts;
     struct stat64 st;
@@ -576,18 +576,23 @@ static int find_part(Pinfo *info)
                 if ( S_ISREG(st.st_mode) )
                 {
                     snprintf(info->part_name, sizeof(info->part_name), "%s(-%d)", info->name, sts+1);
-                    info->fd = open(info->name, O_RDWR|O_LARGEFILE);
+                    info->fd = open(info->name, readOnly ? O_RDONLY|O_LARGEFILE : O_RDWR|O_LARGEFILE);
                     if (info->fd < 0)
                     {
-                        fprintf(stderr, "Error (%d) opening %s for r/w: %s\n", errno, info->part_name, strerror(errno));
+                        fprintf(stderr, "Error (%d) opening %s for %s: %s\n", errno, info->part_name, readOnly ? "readonly":"r/w", strerror(errno));
                         return 3;
                     }
                     info->relative_sect = lp->abs_sect;
                     info->base_sect = lp->abs_sect;
                     info->num_sects = lp->num_sects;
                     if (debug_level)
-                        printf("Opened fake partition %s for r/w on fd %d; sectors 0x%08X-0x%08X\n",
-                                            info->part_name, info->fd, lp->abs_sect, lp->abs_sect+lp->num_sects-1);
+                        printf("Opened fake partition %s for %s on fd %d; sectors 0x%08X-0x%08X\n",
+                               info->part_name,
+                               readOnly ? "readonly":"r/w",
+                               info->fd,
+                               lp->abs_sect,
+                               lp->abs_sect+lp->num_sects-1
+                               );
                     return 0;
                 }
                 snprintf(info->part_name, sizeof(info->part_name), "%s%d", info->name, sts+1);
@@ -615,7 +620,7 @@ static int find_part(Pinfo *info)
             printf("INFO: Didn't find an Atari fsys partition on %s\n", info->name);
     }
     snprintf(info->part_name, sizeof(info->part_name), "%s", info->name);
-    info->fd = open(info->name, O_RDWR|O_LARGEFILE);    /* open the raw disk */
+    info->fd = open(info->name, readOnly ? O_RDONLY|O_LARGEFILE : O_RDWR|O_LARGEFILE);    /* open the raw disk */
     if (info->fd < 0)
     {
 #if HOST_BOARD_CLASS && ((HOST_BOARD & HOST_BOARD_CLASS) == I86_PC)
@@ -633,8 +638,12 @@ static int find_part(Pinfo *info)
     if (debug_level)
     {
 		S64 ssize = st.st_size, sblks=st.st_blocks;
-        printf("Opened whole file %s for r/w on fd %d; sectors 0x00000000-0x%08X (num_sects=0x%08X)\n",
-                            info->part_name, info->fd, info->num_sects-1, info->num_sects);
+        printf("Opened whole file %s for %s on fd %d; sectors 0x00000000-0x%08X (num_sects=0x%08X)\n",
+               info->part_name,
+               readOnly ? "readonly":"r/w",
+               info->fd,
+               info->num_sects-1,
+               info->num_sects);
         printf("     S_ISBLK=%s, st_mode=0x%06X, st_size=0x%08llX, st_blksize=%ld, st_blocks=%lld\n",
                S_ISBLK(st.st_mode) ? "yes" : "no", st.st_mode, ssize, st.st_blksize, sblks );
     }
@@ -645,7 +654,7 @@ static int find_part(Pinfo *info)
     #define NUM_HDRIVES 1
 #endif
 
-int ide_init(void)
+int ide_init(int readOnly)
 {
     static int been_here;
     if (!been_here)
@@ -659,7 +668,7 @@ int ide_init(void)
             case 1:
 #endif
             case 0:
-                if (!find_part(dinfo+ii))     /* init the partition info */
+                if (!find_part(dinfo+ii,readOnly))     /* init the partition info */
                 {
                     qio_install_dvc(ide_dvc+ii);    /* load the device */
                 }

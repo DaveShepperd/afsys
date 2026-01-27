@@ -24,7 +24,7 @@ extern "C" {
 struct st_envar; 
 const struct st_envar *getenv_hook(const struct st_envar *__new);
 
-extern int ide_init(void);
+extern int ide_init(int readOnly);
 
 #ifndef MAX_AST_QUEUES
 # define MAX_AST_QUEUES 1
