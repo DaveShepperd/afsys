@@ -501,28 +501,32 @@ static int get_home_block(QioIOQ *ioq, const char *virt, int dowhat)
 
 int is_boot_file(const char *fname)
 {
+	FsysHomeBlock17 *hb17 = &home_block.hbu.homeblk.hb17;
     U32 lbas[FSYS_MAX_ALTS];
-    int sts;
-    sts = get_lbas(fname, lbas);
-    if (sts >= 0)
-    {
-        FsysHomeBlock *hb = &home_block.hbu.homeblk;
-        if (lbas[0] == hb->boot[0]) return 0;
-        if (lbas[0] == hb->boot1[0]) return 1;
-        if (lbas[0] == hb->boot2[0]) return 2;
-        if (lbas[0] == hb->boot3[0]) return 3;
-        sts = -1;
-    }
+    int sts = -1;
+	
+	if ( hb17->hb_minor > 1 )
+	{
+		sts = get_lbas(fname, lbas);
+		if (sts >= 0)
+		{
+			if (lbas[0] == hb17->boot[0]) return 0;
+			if (lbas[0] == hb17->boot1[0]) return 1;
+			if (lbas[0] == hb17->boot2[0]) return 2;
+			if (lbas[0] == hb17->boot3[0]) return 3;
+			sts = -1;
+		}
+	}
     return sts;
 }
 
 static int mark_home_block( unsigned long time, U32 *lbas, int which_boot, int dowhat )
 {
-    FsysHomeBlock *hb;
+	FsysHomeBlock17 *hb17;
+	FsysHomeBlock11 *hb11;
     U32 *lp, cksum;
     int ii, jj, sts;
     QioIOQ *ioq;
-    U32 *bootlbas;
 
     ioq = qio_getioq();
     if (!ioq)
@@ -545,36 +549,52 @@ static int mark_home_block( unsigned long time, U32 *lbas, int which_boot, int d
         qio_freeioq(ioq);
         return ii;
     }
-    hb = &home_block.hbu.homeblk;
-    if ( lbas && which_boot >= 0 && which_boot < 4)
+	hb17 = &home_block.hbu.homeblk.hb17;
+	hb11 = &home_block.hbu.homeblk.hb11;
+    if ( hb17->hb_minor >= 7 && lbas && which_boot >= 0 && which_boot < 4)
     {
+		U32 *bootlbas;
         if (which_boot == 0)
         {
-            bootlbas = hb->boot;
+            bootlbas = hb17->boot;
         }
         else
         {
-            bootlbas = hb->boot1 + (which_boot-1)*FSYS_MAX_ALTS;
+            bootlbas = hb17->boot1 + (which_boot-1)*FSYS_MAX_ALTS;
         }
         for ( jj=0; jj < FSYS_MAX_ALTS; ++jj )
         {
             bootlbas[jj] = lbas[jj];   
         }
     }
-    hb->chksum = 0;
-    hb->upd_flag = time;
-    for (jj=0,cksum=0,lp=(U32*)hb; jj < 512/4; ++jj)
+	if ( hb17->hb_minor >= 7 )
+	{
+		hb17->chksum = 0;
+		hb17->upd_flag = time;
+	}
+	else
+	{
+		hb11->chksum = 0;
+	}
+    for (jj=0,cksum=0,lp=(U32*)hb17; jj < 512/4; ++jj)
     {
-        cksum += *lp++;         /* checksum the homeblock */
+        cksum += *lp++;         /* checksum the entire homeblock regardless of its size */
     }
-    hb->chksum = 0-cksum;
+	if ( hb17->hb_minor >= 7 )
+		hb17->chksum = 0-cksum;
+	else
+		hb11->chksum = 0-cksum;
     for (ii=0; ii < FSYS_MAX_ALTS; ++ii)
     {
         int retry; 
         for (retry=0; retry < 8; ++retry)
         {
-            sts = qiow_writewpos(ioq, home_block.abs_lba[ii], hb, 512);   /* write HB */
-            if (!QIO_ERR_CODE(sts)) break;
+            sts = qiow_writewpos(ioq,
+								 home_block.abs_lba[ii],
+								 hb17,
+								 512);   /* write HB */
+            if (!QIO_ERR_CODE(sts))
+				break;
         }
     }
     if (!ii && QIO_ERR_CODE(sts))
@@ -1321,36 +1341,72 @@ static void help_him(void)
 
 extern int ide_init(int readOnly);
 
-static void show_header_details(FsysHomeBlock *hb)
+static void show_header_details(FILE *ofp, FsysHomeBlock *hbAny)
 {
-	printf("Headers found    ver/size: Home=%d.%d/%d, File=%d.%d/%d,"
-#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-		   " EFile=%d.%d/%d,"
-#endif
-		   " RP=%d.%d/%d, RPs=%d. MaxAlts=%d\n",
-		   hb->hb_major, hb->hb_minor, hb->hb_size,
-		   hb->fh_major, hb->fh_minor, hb->fh_size,
-#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-		   hb->efh_major, hb->efh_minor, hb->efh_size,
-#endif
-		   hb->rp_major, hb->rp_minor, hb->rp_size,
-		   hb->fh_ptrs,
-		   hb->maxalts
-		   );
-	printf("Headers expected ver/size: Home=%d.%d/%ld, File=%d.%d/%ld,"
-#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-		   " EFile=%d.%d/%ld,"
-#endif
-		   " RP=%d.%d/%ld, RPs=%ld. Maxalts=%d\n",
-		   FSYS_VERSION_HB_MAJOR, FSYS_VERSION_HB_MINOR, sizeof(FsysHomeBlock),
-		   FSYS_VERSION_FH_MAJOR, FSYS_VERSION_FH_MINOR, sizeof(FsysHeader),
-#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-		   FSYS_VERSION_EFH_MAJOR, FSYS_VERSION_EFH_MINOR, sizeof(FsysEHeader),
-#endif
-		   FSYS_VERSION_RP_MAJOR, FSYS_VERSION_RP_MINOR, sizeof(FsysRetPtr),
-		   FSYS_MAX_FHPTRS,
-		   FSYS_MAX_ALTS
-		   );
+	if ( hbAny->hb17.hb_minor >= 7 )
+	{
+		FsysHomeBlock17 *hb = &hbAny->hb17;
+		fprintf(ofp, "Headers found    ver/size: Home=%d.%d/%d, File=%d.%d/%d,"
+	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+			   " EFile=%d.%d/%d,"
+	#endif
+			   " RP=%d.%d/%d, RPs=%d. MaxAlts=%d\n",
+			   hb->hb_major, hb->hb_minor, hb->hb_size,
+			   hb->fh_major, hb->fh_minor, hb->fh_size,
+	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+			   hb->efh_major, hb->efh_minor, hb->efh_size,
+	#endif
+			   hb->rp_major, hb->rp_minor, hb->rp_size,
+			   hb->fh_ptrs,
+			   hb->maxalts
+			   );
+		fprintf(ofp,"Headers expected ver/size: Home=%d.%d/%ld, File=%d.%d/%ld,"
+	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+			   " EFile=%d.%d/%ld,"
+	#endif
+			   " RP=%d.%d/%ld, RPs=%ld. Maxalts=%d\n",
+			   FSYS_VERSION_HB_MAJOR, FSYS_VERSION_HB_MINOR, sizeof(FsysHomeBlock),
+			   FSYS_VERSION_FH_MAJOR, FSYS_VERSION_FH_MINOR, sizeof(FsysHeader),
+	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+			   FSYS_VERSION_EFH_MAJOR, FSYS_VERSION_EFH_MINOR, sizeof(FsysEHeader),
+	#endif
+			   FSYS_VERSION_RP_MAJOR, FSYS_VERSION_RP_MINOR, sizeof(FsysRetPtr),
+			   FSYS_MAX_FHPTRS,
+			   FSYS_MAX_ALTS
+			   );
+	}
+	else
+	{
+		FsysHomeBlock11 *hb = &hbAny->hb11;
+		fprintf(ofp, "Headers found    ver/size: Home=%d.%d/%d, File=%d.%d/%d,"
+	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+			   " EFile=%d.%d/%d,"
+	#endif
+			   " RP=%d.%d/%d, RPs=%d. MaxAlts=%d\n",
+			   hb->hb_major, hb->hb_minor, hb->hb_size,
+			   hb->fh_major, hb->fh_minor, hb->fh_size,
+	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+			   hb->efh_major, hb->efh_minor, hb->efh_size,
+	#endif
+			   hb->rp_major, hb->rp_minor, hb->rp_size,
+			   hb->fh_ptrs,
+			   hb->maxalts
+			   );
+		fprintf(ofp,"Headers expected ver/size: Home=%d.%d/%ld, File=%d.%d/%ld,"
+	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+			   " EFile=%d.%d/%ld,"
+	#endif
+			   " RP=%d.%d/%ld, RPs=%ld. Maxalts=%d\n",
+			   FSYS_VERSION_HB_MAJOR, FSYS_VERSION_HB_MINOR, sizeof(FsysHomeBlock),
+			   FSYS_VERSION_FH_MAJOR, FSYS_VERSION_FH_MINOR, sizeof(FsysHeader),
+	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+			   FSYS_VERSION_EFH_MAJOR, FSYS_VERSION_EFH_MINOR, sizeof(FsysEHeader),
+	#endif
+			   FSYS_VERSION_RP_MAJOR, FSYS_VERSION_RP_MINOR, sizeof(FsysRetPtr),
+			   FSYS_MAX_FHPTRS,
+			   FSYS_MAX_ALTS
+			   );
+	}
 }
 
 int main(int argc, char *argv[])
@@ -1366,7 +1422,6 @@ int main(int argc, char *argv[])
     char *unix_name=0, *atari_name=0, *pipe_name=0, *status_name=0;
     char *s, c, tphys[16];
     ParseUnion tpu, tvol;
-	FsysHomeBlock *hb;
 
 #if 0
     if ( sizeof(long) > 4 )
@@ -1624,38 +1679,77 @@ int main(int argc, char *argv[])
             return 2;
         }
     }
-	hb = &home_block.hbu.homeblk;
-	if (   hb->hb_size != (int)sizeof(FsysHomeBlock)
-		|| hb->fh_size != (int)sizeof(FsysHeader)
-#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-		|| hb->efh_size != (int)sizeof(FsysEHeader)
-#endif
-		|| hb->rp_size != (int)sizeof(FsysRetPtr)
-	   )
+	if ( home_block.hbu.homeblk.hb11.hb_minor >= 7 )
 	{
-		fprintf(stderr,"*** WARNING. Structure sizes do not match what afsys was built with. ***\n"
-				"Files may not be readable. Files written to disk may not be readable by the game.\n");
-		show_header_details(hb);
+		FsysHomeBlock17 *hb=&home_block.hbu.homeblk.hb17;
+		if (   hb->hb_size != (int)sizeof(FsysHomeBlock)
+			|| hb->fh_size != (int)sizeof(FsysHeader)
+	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+			|| hb->efh_size != (int)sizeof(FsysEHeader)
+	#endif
+			|| hb->rp_size != (int)sizeof(FsysRetPtr)
+		   )
+		{
+			fprintf(stderr,"*** WARNING. Structure sizes do not match what afsys was built with. ***\n"
+					"Files may not be readable. Files written to disk may not be readable by the game.\n");
+			show_header_details(stderr,&home_block.hbu.homeblk);
+		}
+		else if ( hb->hb_major != FSYS_VERSION_HB_MAJOR
+				  || hb->hb_minor != FSYS_VERSION_HB_MINOR
+				  || hb->fh_major != FSYS_VERSION_FH_MAJOR
+				  || hb->fh_minor != FSYS_VERSION_FH_MINOR
+	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+				  || hb->efh_major != FSYS_VERSION_EFH_MAJOR
+				  || hb->efh_minor != FSYS_VERSION_EFH_MINOR
+	#endif
+				  || hb->rp_major != FSYS_VERSION_RP_MAJOR
+				  || hb->rp_minor != FSYS_VERSION_RP_MINOR
+				  )
+		{
+			fprintf(stderr,"*** WARNING. Structure versions do not match what afsys was built with. ***\n"
+					"Files may not be readable. Files written to disk may not be readable by the game.\n");
+			show_header_details(stderr,&home_block.hbu.homeblk);
+		}
+		else if ( debug_level )
+		{
+			show_header_details(stdout, &home_block.hbu.homeblk);
+		}
 	}
-	else if ( hb->hb_major != FSYS_VERSION_HB_MAJOR
-			  || hb->hb_minor != FSYS_VERSION_HB_MINOR
-			  || hb->fh_major != FSYS_VERSION_FH_MAJOR
-			  || hb->fh_minor != FSYS_VERSION_FH_MINOR
-#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-			  || hb->efh_major != FSYS_VERSION_EFH_MAJOR
-			  || hb->efh_minor != FSYS_VERSION_EFH_MINOR
-#endif
-			  || hb->rp_major != FSYS_VERSION_RP_MAJOR
-			  || hb->rp_minor != FSYS_VERSION_RP_MINOR
-			  )
+	else
 	{
-		fprintf(stderr,"*** WARNING. Structure versions do not match what afsys was built with. ***\n"
-				"Files may not be readable. Files written to disk may not be readable by the game.\n");
-		show_header_details(hb);
-	}
-	else if ( debug_level )
-	{
-		show_header_details(hb);
+		FsysHomeBlock11 *hb=&home_block.hbu.homeblk.hb11;
+		if (   hb->hb_size != (int)sizeof(FsysHomeBlock)
+			|| hb->fh_size != (int)sizeof(FsysHeader)
+	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+			|| hb->efh_size != (int)sizeof(FsysEHeader)
+	#endif
+			|| hb->rp_size != (int)sizeof(FsysRetPtr)
+		   )
+		{
+			fprintf(stderr,"*** WARNING. Structure sizes do not match what afsys was built with. ***\n"
+					"Files may not be readable. Files written to disk may not be readable by the game.\n");
+			show_header_details(stderr,&home_block.hbu.homeblk);
+		}
+		else if ( hb->hb_major != FSYS_VERSION_HB_MAJOR
+				  || hb->hb_minor != FSYS_VERSION_HB_MINOR
+				  || hb->fh_major != FSYS_VERSION_FH_MAJOR
+				  || hb->fh_minor != FSYS_VERSION_FH_MINOR
+	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+				  || hb->efh_major != FSYS_VERSION_EFH_MAJOR
+				  || hb->efh_minor != FSYS_VERSION_EFH_MINOR
+	#endif
+				  || hb->rp_major != FSYS_VERSION_RP_MAJOR
+				  || hb->rp_minor != FSYS_VERSION_RP_MINOR
+				  )
+		{
+			fprintf(stderr,"*** WARNING. Structure versions do not match what afsys was built with. ***\n"
+					"Files may not be readable. Files written to disk may not be readable by the game.\n");
+			show_header_details(stderr,&home_block.hbu.homeblk);
+		}
+		else if ( debug_level )
+		{
+			show_header_details(stdout,&home_block.hbu.homeblk);
+		}
 	}
 	if ( !pipe_name )
     {

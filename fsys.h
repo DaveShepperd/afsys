@@ -342,12 +342,14 @@ evenly across the volume_size/FSYS_MAX_ALTS areas.
  *	1.4 - added hb_range member
  *	1.5 - added upd_flag member
  *	1.6 - added more boot file lbas
- *	1.7 - added journalling
+ *  1.7 - added journalling
+ *  Probably, only versions 1.1 and 1.7 ever appeared in any shipped product.
  */
 #define FSYS_VERSION_FH_MAJOR	1	/* file header major version */
 #define FSYS_VERSION_FH_MINOR	3	/* file header minor version */
 /* File header version history:
  *	Versions prior to 1.2 have garbage in the flags field.
+ *  Probably, only versions 1.1 and 1.3 ever appeared in any shipped product.
  */
 #define FSYS_VERSION_EFH_MAJOR	1	/* extension file header major version */
 #define FSYS_VERSION_EFH_MINOR	1	/* extension file header minor version */
@@ -380,6 +382,34 @@ enum filesys {
 };
 
 /* Description of volume home block */
+
+typedef struct home_block11 {
+    uint32_t id;			/* block ID type. s/b FEEDF00D */
+    uint16_t hb_minor;		/* home block minor version */
+    uint16_t hb_major;		/* home block major version */
+    uint16_t hb_size;		/* size in bytes of home block struct */
+    uint16_t fh_minor;		/* file header minor version */
+    uint16_t fh_major;		/* file header major version */
+    uint16_t fh_size;		/* size in bytes of file header struct */
+    uint16_t fh_ptrs;		/* number of retrieval pointers in a file header */
+    uint16_t efh_minor;		/* extension file header minor version */
+    uint16_t efh_major;		/* extension file header major version */
+    uint16_t efh_size;		/* size in bytes of extension file header struct */
+    uint16_t efh_ptrs;		/* number of retrieval pointers in an extension file header */
+    uint16_t rp_minor;		/* retrieval pointer minor version */
+    uint16_t rp_major;		/* retrieval pointer major version */
+    uint16_t rp_size;		/* size in bytes of retrieval pointer struct */
+    uint16_t cluster;		/* blocks per cluster */
+    uint16_t maxalts;		/* number of alternates on this volume */
+    uint32_t ctime;		/* volume creation date/time */
+    uint32_t mtime;		/* volume modification date/time */
+    uint32_t atime;		/* volume access date/time */
+    uint32_t btime;		/* volume backup date/time */
+    uint32_t chksum;		/* home block checksum */
+    uint32_t features;		/* file system features */
+    uint32_t options;		/* file system options */
+    uint32_t index[FSYS_MAX_ALTS]; /* up to n ptrs to index.sys files */
+} FsysHomeBlock11;
 
 typedef struct home_block {
     uint32_t id;			/* block ID type. s/b FEEDF00D */
@@ -416,6 +446,12 @@ typedef struct home_block {
     uint32_t boot2[FSYS_MAX_ALTS];	/* up to n ptrs to tertiary boot file */
     uint32_t boot3[FSYS_MAX_ALTS];	/* up to n ptrs to (?)ary boot file */
     uint32_t journal[FSYS_MAX_ALTS]; /* ptrs to the journal fileheader */
+} FsysHomeBlock17;
+
+typedef union
+{
+	FsysHomeBlock11 hb11;
+	FsysHomeBlock17 hb17;
 } FsysHomeBlock;
 
 /* Description of retrieval pointer */
@@ -431,13 +467,61 @@ typedef struct file_retptr {
 
 /* Description of file header */
 
+#if 0	/* File header 1.1 is the same size as 1.3. Only the flags field has been added. */
+typedef struct file_header11 {
+    uint32_t id;			/* file header type */
+    uint32_t size;			/* file size in bytes */
+    uint32_t clusters;		/* number of clusters allocated for this file */
+    uint8_t generation;		/* file's generation number */
+    uint8_t type;			/* file type (see above for types) */
+    uint16_t spare;			/* spare (to fill out to longword) (has dust in version 1.1) */
+#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+    uint32_t extension;		/* index to file header extension */
+# define FSYS_FHEADER_EXT	1
+#else
+# define FSYS_FHEADER_EXT	0
+#endif
+#if (FSYS_FEATURES&FSYS_FEATURES_CMTIME)
+    uint32_t ctime;		/* file creation time */
+    uint32_t mtime;		/* file modification time */
+# define FSYS_FHEADER_CMTIME	2
+#else
+# define FSYS_FHEADER_CMTIME	0
+#endif
+#if (FSYS_FEATURES&FSYS_FEATURES_ABTIME)
+    uint32_t atime;		/* file access time */
+    uint32_t btime;		/* file backup time */
+# define FSYS_FHEADER_ABTIME	2
+#else
+# define FSYS_FHEADER_ABTIME	0
+#endif
+#if (FSYS_FEATURES&FSYS_FEATURES_PERMS)
+    uint32_t owner;		/* file owner (for future use) */
+    uint32_t perms;		/* file permissions (for future use) */
+# define FSYS_FHEADER_PERMS	2
+#else
+# define FSYS_FHEADER_PERMS	0
+#endif
+#define FSYS_FHEADER_MEMBS (4+FSYS_FHEADER_EXT+FSYS_FHEADER_CMTIME+FSYS_FHEADER_ABTIME+FSYS_FHEADER_PERMS)
+/*
+ * Set this to the maximum number of retrieval pointers in a file header. It is set
+ * such that the sizeof(struct file_header) is <= 512. The FSYS_FHEADER_MEMBS in the
+ * expression below is the number of long's appearing ahead of this member.
+ */
+#define FSYS_MAX_FHPTRS	(((512-sizeof(long)*FSYS_FHEADER_MEMBS)/sizeof(FsysRetPtr))/FSYS_MAX_ALTS)
+/*
+ */
+    FsysRetPtr pointers[FSYS_MAX_ALTS][FSYS_MAX_FHPTRS]; /* retrieval pointers */
+} FsysHeader11;
+#endif
+
 typedef struct file_header {
     uint32_t id;			/* file header type */
     uint32_t size;			/* file size in bytes */
     uint32_t clusters;		/* number of clusters allocated for this file */
-    unsigned char generation;		/* file's generation number */
-    unsigned char type;			/* file type (see above for types) */
-    uint16_t flags;		/* spare (to fill out to longword) */
+    uint8_t generation;		/* file's generation number */
+    uint8_t type;			/* file type (see above for types) */
+    uint16_t flags;			/* flags as defined below FSYS_FH_FLAGS_xxx */
 #define FSYS_FH_FLAGS_NEW	(0x0001) /* File is newly created but not closed */
 #define FSYS_FH_FLAGS_OPEN	(0x0002) /* File was opened for write but not closed */
 #if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
@@ -689,6 +773,8 @@ typedef struct fsys_volume {
     uint32_t total_free_clusters;	/* number of available clusters */
     uint32_t total_alloc_clusters;	/* number of used clusters */
     uint16_t hb_major, hb_minor;	/* from home block */
+	uint16_t fh_major, fh_minor;	/* from home block */
+	uint16_t rp_major, rp_minor;	/* from home block */
 #if FSYS_TIGHT_MEM
     FsysRetPtr *rp_pool;		/* ptr to preallocated pool of retrieval pointers */
     int rp_pool_size;			/* number of entries in remaining in pool */

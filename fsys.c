@@ -3325,7 +3325,7 @@ static int mk_ramfh(FsysVolume *vol, FsysRamFH *rfh)
     vol->total_alloc_clusters += nblk;
     rfh->valid = 1;
 #if !FSYS_READ_ONLY
-	if ( vol->hb_major > 1 || (vol->hb_major == 1 && vol->hb_minor > 1) )
+	if ( vol->fh_major > 1 || (vol->fh_major == 1 && vol->fh_minor > 1) )
 	{
 		rfh->fh_upd = (FSYS_FH_FLAGS_OPEN & hdr->flags) ? 1 : 0;
 		rfh->fh_new = (FSYS_FH_FLAGS_NEW&hdr->flags) ? 1 : 0;
@@ -5589,7 +5589,7 @@ static int proc_jou_file(FsysVolume *vol)
 static void fsys_qmount(QioIOQ *ioq)
 {
     FsysQio *qio;
-    FsysHomeBlock *hb;
+    FsysHomeBlock17 *hb;
     FsysHeader *hdr;
     FsysRamFH *rfh;
     FsysRamRP *rrp;
@@ -5720,7 +5720,7 @@ static void fsys_qmount(QioIOQ *ioq)
 
         case MOUNT_CK_HOME: {
                 uint32_t cs;
-                hb = (FsysHomeBlock *)vol->buff;
+                hb = (FsysHomeBlock17 *)vol->buff;
                 ulp = vol->buff;
                 for (cs=0, ii=0; ii < 128; ++ii) cs += *ulp++; /* checksum the home block */
                 if (cs ||           /* checksum is expected to be 0 */
@@ -5763,14 +5763,24 @@ static void fsys_qmount(QioIOQ *ioq)
                 memcpy(vol->index_lbas, hb->index, sizeof(U32)*FSYS_MAX_ALTS);
 				vol->hb_major = hb->hb_major;
 				vol->hb_minor = hb->hb_minor;
+				vol->fh_major = hb->fh_major;
+				vol->fh_minor = hb->fh_minor;
+				vol->rp_major = hb->rp_major;
+				vol->rp_minor = hb->rp_minor;
+				if ( hb->hb_minor >= 7 )
+				{
+					FsysHomeBlock17 *hb17 = (FsysHomeBlock17 *)hb;
 #if FSYS_INCLUDE_BOOT_MARKERS
-                memcpy(vol->boot_lbas[0], hb->boot, sizeof(U32)*FSYS_MAX_ALTS);
-                memcpy(vol->boot_lbas[1], hb->boot1, 3*sizeof(U32)*FSYS_MAX_ALTS);
+					memcpy(vol->boot_lbas[0], hb17->boot, sizeof(U32)*FSYS_MAX_ALTS);
+					memcpy(vol->boot_lbas[1], hb17->boot1, 3*sizeof(U32)*FSYS_MAX_ALTS);
 #endif
 #if (FSYS_OPTIONS&FSYS_FEATURES_JOURNAL)
-                memcpy(vol->journ_lbas, hb->journal, sizeof(U32)*FSYS_MAX_ALTS);
+					if ( (hb17->features&FSYS_FEATURES_JOURNAL) )
+						memcpy(vol->journ_lbas, hb17->journal, sizeof(U32) * FSYS_MAX_ALTS);
 #endif
-                if (hb->max_lba) vol->maxlba = hb->max_lba; /* adjust our maxlba from value in home block */
+					if (hb17->max_lba)
+						vol->maxlba = hb17->max_lba; /* adjust our maxlba from value in home block */
+				}
                 vol->features = hb->features;       /* remember the features with which this fs was created */
                 vol->substate = 0;
                 vol->state = MOUNT_RD_FH;       /* goto to next state */
@@ -6545,7 +6555,7 @@ static void hb_rdr(QioIOQ *mioq)
                 ulp = (U32 *)&hb->hbu.homeblk;
                 cs = 0;
                 for (max=0; max < BYTPSECT/4; ++max) cs += *ulp++;
-                if (cs || (hb->hbu.homeblk.id != FSYS_ID_HOME) || QIO_ERR_CODE(sts))
+				if ( cs || (hb->hbu.homeblk.hb17.id != FSYS_ID_HOME) || QIO_ERR_CODE(sts) )
                 {
                     if (++hb->copy >= FSYS_MAX_ALTS)
                     {
@@ -7023,7 +7033,7 @@ typedef struct
 #if FSYS_USE_PARTITION_TABLE
     DOSBootSect bootsect;   /* place to deposit boot sector */
 #endif    
-    FsysHomeBlock *hb;
+    FsysHomeBlock17 *hb;
     FsysHeader ihdr, fhdr, rhdr;
 #if (FSYS_FEATURES&FSYS_FEATURES_JOURNAL)
     FsysHeader jhdr;
@@ -7041,7 +7051,7 @@ typedef struct
 
 static void compute_home_blocks(FsysFinit *fin)
 {
-    FsysHomeBlock *hb;
+    FsysHomeBlock17 *hb;
     FsysInitVol *iv;
     int ii;
     uint32_t sa, *tmp;
@@ -7133,7 +7143,7 @@ static void init_file_system(QioIOQ *ioq)
                     sts = FSYS_INITFS_NOMEM;
                     goto initfs_error;
                 }
-                fin->hb = (FsysHomeBlock *)QIOcalloc(BYTPSECT, 1);
+                fin->hb = (FsysHomeBlock17 *)QIOcalloc(BYTPSECT, 1);
                 if (!fin->hb)
                 {
                     sts = FSYS_INITFS_NOMEM;

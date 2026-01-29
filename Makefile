@@ -58,6 +58,7 @@ DEFS += -D_REENTRANT
 #DEFS += -DNO_DISK_TEST
 #DEFS += -DNO_FSYS_TEST
 #DEFS += -DFSYS_NO_AUTOSYNC 
+DEFS += -DFSYS_NO_SEARCH_HBLOCK=0
 
 CFLAGS = $(DBG) $(OPT) $(CINCS) $(DEFS) $(CMODE) -Wall -ansi
 PREFIX = 
@@ -77,6 +78,7 @@ MINOR_REV = 1
 DATE	  = sst_date.c
 
 TARGETS = afsys #mkjourn fsysck sstat
+SPECIALS = config.h
 
 default: $(TARGETS)
 
