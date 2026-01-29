@@ -1678,6 +1678,9 @@ int main(int argc, char *argv[])
             sho_qio_err(sts, "Unable to get home block");
             return 2;
         }
+		if ( debug_level )
+			printf("Found home blocks at sectors 0x%08X, 0x%08X and 0x%08X\n",
+				   home_block.abs_lba[0], home_block.abs_lba[1], home_block.abs_lba[2]);
     }
 	if ( home_block.hbu.homeblk.hb11.hb_minor >= 7 )
 	{

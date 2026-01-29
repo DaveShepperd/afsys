@@ -6526,7 +6526,8 @@ static void hb_rdr(QioIOQ *mioq)
                 else
                 {
                     max = vol->maxlba;
-                    if (max > FSYS_HB_RANGE) max = FSYS_HB_RANGE;
+                    if (max > FSYS_HB_RANGE)
+						max = FSYS_HB_RANGE;
                     for (sts=0; sts < FSYS_MAX_ALTS; ++sts)
                     {
                         U32 sector;
@@ -6607,13 +6608,21 @@ int fsys_gethomeblk(QioIOQ *ioq, const char *virt, FsysGSetHB *home, int readonl
     {
         return(ioq->iostatus = QIO_NOTOPEN);
     }
-    if (prc_get_astlvl() < 0) ide_init(readonly);   /* make sure drive is init'd */
+    if (prc_get_astlvl() < 0)
+		ide_init(readonly);   /* make sure drive is init'd */
     d = qio_lookupdvc(virt);            /* see if our mount point is installed */
-    if (!d) return(ioq->iostatus = FSYS_MOUNT_NSV);    /* no such volume */
+    if (!d)
+	{
+		return(ioq->iostatus = FSYS_MOUNT_NSV);    /* no such volume */
+	}
     vol = (FsysVolume *)d->private;     /* get ptr to our volume */
-    if (!vol) return(ioq->iostatus = FSYS_MOUNT_FATAL);
-    fioq = qio_getioq();
-    if (!fioq) return(ioq->iostatus = QIO_NOIOQ);
+    if (!vol)
+		return(ioq->iostatus = FSYS_MOUNT_FATAL);
+	if ( !vol->maxlba )
+		vol->maxlba = 2000000000l / BYTPSECT;  /* No defined max, so assume 2GB disk */
+	fioq = qio_getioq();
+    if (!fioq)
+		return(ioq->iostatus = QIO_NOIOQ);
     ioq->pparam0 = home;
     ioq->pparam1 = vol;
     ioq->iostatus = 0;              /* so far so good */
