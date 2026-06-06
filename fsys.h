@@ -347,7 +347,9 @@ evenly across the volume_size/FSYS_MAX_ALTS areas.
 #define FSYS_VERSION_FH_MAJOR	1	/* file header major version */
 #define FSYS_VERSION_FH_MINOR	3	/* file header minor version */
 /* File header version history:
- *	Versions prior to 1.2 have garbage in the flags field.
+ *  Version 1.1's flag member was just an un-initialised filler
+ *  Version 1.2's flag member is initialised to 0
+ *	Version 1.3's flag member has flag bits assigned.
  *  Probably, only versions 1.1 and 1.3 ever appeared in any shipped product.
  */
 #define FSYS_VERSION_EFH_MAJOR	1	/* extension file header major version */
@@ -382,35 +384,198 @@ enum filesys {
 
 /* Description of volume home block */
 
-typedef struct home_block11 {
-    uint32_t id;			/* block ID type. s/b FEEDF00D */
-    uint16_t hb_minor;		/* home block minor version */
-    uint16_t hb_major;		/* home block major version */
-    uint16_t hb_size;		/* size in bytes of home block struct */
-    uint16_t fh_minor;		/* file header minor version */
-    uint16_t fh_major;		/* file header major version */
-    uint16_t fh_size;		/* size in bytes of file header struct */
-    uint16_t fh_ptrs;		/* number of retrieval pointers in a file header */
-    uint16_t efh_minor;		/* extension file header minor version */
-    uint16_t efh_major;		/* extension file header major version */
-    uint16_t efh_size;		/* size in bytes of extension file header struct */
-    uint16_t efh_ptrs;		/* number of retrieval pointers in an extension file header */
-    uint16_t rp_minor;		/* retrieval pointer minor version */
-    uint16_t rp_major;		/* retrieval pointer major version */
-    uint16_t rp_size;		/* size in bytes of retrieval pointer struct */
-    uint16_t cluster;		/* blocks per cluster */
-    uint16_t maxalts;		/* number of alternates on this volume */
-    uint32_t ctime;		/* volume creation date/time */
-    uint32_t mtime;		/* volume modification date/time */
-    uint32_t atime;		/* volume access date/time */
-    uint32_t btime;		/* volume backup date/time */
-    uint32_t chksum;		/* home block checksum */
-    uint32_t features;		/* file system features */
-    uint32_t options;		/* file system options */
+typedef struct {
+    uint32_t id;                   /* block ID type. s/b FEEDF00D */
+    uint16_t hb_minor;            /* home block minor version */
+    uint16_t hb_major;            /* home block major version */
+    uint16_t hb_size;             /* size in bytes of home block struct */
+    uint16_t fh_minor;            /* file header minor version */
+    uint16_t fh_major;            /* file header major version */
+    uint16_t fh_size;             /* size in bytes of file header struct */
+    uint16_t fh_ptrs;             /* number of retrieval pointers in a file header */
+    uint16_t efh_minor;           /* extension file header minor version */
+    uint16_t efh_major;           /* extension file header major version */
+    uint16_t efh_size;            /* size in bytes of extension file header struct */
+    uint16_t efh_ptrs;            /* number of retrieval pointers in an extension file header */
+    uint16_t rp_minor;            /* retrieval pointer minor version */
+    uint16_t rp_major;            /* retrieval pointer major version */
+    uint16_t rp_size;             /* size in bytes of retrieval pointer struct */
+    uint16_t cluster;             /* blocks per cluster */
+    uint16_t maxalts;             /* number of alternates on this volume */
+    uint32_t ctime;               /* volume creation date/time */
+    uint32_t mtime;               /* volume modification date/time */
+    uint32_t atime;               /* volume access date/time */
+    uint32_t btime;               /* volume backup date/time */
+    uint32_t chksum;              /* home block checksum */
+    uint32_t features;            /* file system features */
+    uint32_t options;             /* file system options */
     uint32_t index[FSYS_MAX_ALTS]; /* up to n ptrs to index.sys files */
-} FsysHomeBlock11;
+} FsysHomeBlock10;			  /* very old version of home block (probably only early releases of S.F. Rush) */
 
-typedef struct home_block {
+typedef struct {
+    uint32_t id;                   /* block ID type. s/b FEEDF00D */
+    uint16_t hb_minor;            /* home block minor version */
+    uint16_t hb_major;            /* home block major version */
+    uint16_t hb_size;             /* size in bytes of home block struct */
+    uint16_t fh_minor;            /* file header minor version */
+    uint16_t fh_major;            /* file header major version */
+    uint16_t fh_size;             /* size in bytes of file header struct */
+    uint16_t fh_ptrs;             /* number of retrieval pointers in a file header */
+    uint16_t efh_minor;           /* extension file header minor version */
+    uint16_t efh_major;           /* extension file header major version */
+    uint16_t efh_size;            /* size in bytes of extension file header struct */
+    uint16_t efh_ptrs;            /* number of retrieval pointers in an extension file header */
+    uint16_t rp_minor;            /* retrieval pointer minor version */
+    uint16_t rp_major;            /* retrieval pointer major version */
+    uint16_t rp_size;             /* size in bytes of retrieval pointer struct */
+    uint16_t cluster;             /* blocks per cluster */
+    uint16_t maxalts;             /* number of alternates on this volume */
+	uint32_t def_extend;		  /* default number of clusters to extend files */
+    uint32_t ctime;               /* volume creation date/time */
+    uint32_t mtime;               /* volume modification date/time */
+    uint32_t atime;               /* volume access date/time */
+    uint32_t btime;               /* volume backup date/time */
+    uint32_t chksum;              /* home block checksum */
+    uint32_t features;            /* file system features */
+    uint32_t options;             /* file system options */
+    uint32_t index[FSYS_MAX_ALTS]; /* up to n ptrs to index.sys files */
+} FsysHomeBlock11;			  /* very old version of home block (probably only later relases of S.F. Rush) */
+
+typedef FsysHomeBlock11 FsysHomeBlock12;	/* No changes between 1.1 and 1.2 */
+
+typedef struct {
+    uint32_t id;                   /* block ID type. s/b FEEDF00D */
+    uint16_t hb_minor;            /* home block minor version */
+    uint16_t hb_major;            /* home block major version */
+    uint16_t hb_size;             /* size in bytes of home block struct */
+    uint16_t fh_minor;            /* file header minor version */
+    uint16_t fh_major;            /* file header major version */
+    uint16_t fh_size;             /* size in bytes of file header struct */
+    uint16_t fh_ptrs;             /* number of retrieval pointers in a file header */
+    uint16_t efh_minor;           /* extension file header minor version */
+    uint16_t efh_major;           /* extension file header major version */
+    uint16_t efh_size;            /* size in bytes of extension file header struct */
+    uint16_t efh_ptrs;            /* number of retrieval pointers in an extension file header */
+    uint16_t rp_minor;            /* retrieval pointer minor version */
+    uint16_t rp_major;            /* retrieval pointer major version */
+    uint16_t rp_size;             /* size in bytes of retrieval pointer struct */
+    uint16_t cluster;             /* blocks per cluster */
+    uint16_t maxalts;             /* number of alternates on this volume */
+	uint32_t def_extend;		  /* default number of clusters to extend files */
+    uint32_t ctime;               /* volume creation date/time */
+    uint32_t mtime;               /* volume modification date/time */
+    uint32_t atime;               /* volume access date/time */
+    uint32_t btime;               /* volume backup date/time */
+    uint32_t chksum;              /* home block checksum */
+    uint32_t features;            /* file system features */
+    uint32_t options;             /* file system options */
+    uint32_t index[FSYS_MAX_ALTS]; /* up to n ptrs to index.sys files */
+	uint32_t boot[FSYS_MAX_ALTS];	/* up to n ptrs to boot file (added with version 1.3) */
+	uint32_t max_lba;			/* number of LBA's allocated to this volume (added with version 1.3 */
+} FsysHomeBlock13;
+
+typedef struct {
+    uint32_t id;                   /* block ID type. s/b FEEDF00D */
+    uint16_t hb_minor;            /* home block minor version */
+    uint16_t hb_major;            /* home block major version */
+    uint16_t hb_size;             /* size in bytes of home block struct */
+    uint16_t fh_minor;            /* file header minor version */
+    uint16_t fh_major;            /* file header major version */
+    uint16_t fh_size;             /* size in bytes of file header struct */
+    uint16_t fh_ptrs;             /* number of retrieval pointers in a file header */
+    uint16_t efh_minor;           /* extension file header minor version */
+    uint16_t efh_major;           /* extension file header major version */
+    uint16_t efh_size;            /* size in bytes of extension file header struct */
+    uint16_t efh_ptrs;            /* number of retrieval pointers in an extension file header */
+    uint16_t rp_minor;            /* retrieval pointer minor version */
+    uint16_t rp_major;            /* retrieval pointer major version */
+    uint16_t rp_size;             /* size in bytes of retrieval pointer struct */
+    uint16_t cluster;             /* blocks per cluster */
+    uint16_t maxalts;             /* number of alternates on this volume */
+	uint32_t def_extend;		  /* default number of clusters to extend files */
+    uint32_t ctime;               /* volume creation date/time */
+    uint32_t mtime;               /* volume modification date/time */
+    uint32_t atime;               /* volume access date/time */
+    uint32_t btime;               /* volume backup date/time */
+    uint32_t chksum;              /* home block checksum */
+    uint32_t features;            /* file system features */
+    uint32_t options;             /* file system options */
+    uint32_t index[FSYS_MAX_ALTS]; /* up to n ptrs to index.sys files */
+	uint32_t boot[FSYS_MAX_ALTS];	/* up to n ptrs to boot file (added with version 1.3) */
+	uint32_t max_lba;			/* number of LBA's allocated to this volume (added with version 1.3 */
+	uint32_t hb_range;			/* just for fsysdmp's benefit (added with version 1.4) */
+} FsysHomeBlock14;
+
+typedef struct {
+    uint32_t id;                   /* block ID type. s/b FEEDF00D */
+    uint16_t hb_minor;            /* home block minor version */
+    uint16_t hb_major;            /* home block major version */
+    uint16_t hb_size;             /* size in bytes of home block struct */
+    uint16_t fh_minor;            /* file header minor version */
+    uint16_t fh_major;            /* file header major version */
+    uint16_t fh_size;             /* size in bytes of file header struct */
+    uint16_t fh_ptrs;             /* number of retrieval pointers in a file header */
+    uint16_t efh_minor;           /* extension file header minor version */
+    uint16_t efh_major;           /* extension file header major version */
+    uint16_t efh_size;            /* size in bytes of extension file header struct */
+    uint16_t efh_ptrs;            /* number of retrieval pointers in an extension file header */
+    uint16_t rp_minor;            /* retrieval pointer minor version */
+    uint16_t rp_major;            /* retrieval pointer major version */
+    uint16_t rp_size;             /* size in bytes of retrieval pointer struct */
+    uint16_t cluster;             /* blocks per cluster */
+    uint16_t maxalts;             /* number of alternates on this volume */
+	uint32_t def_extend;		  /* default number of clusters to extend files */
+    uint32_t ctime;               /* volume creation date/time */
+    uint32_t mtime;               /* volume modification date/time */
+    uint32_t atime;               /* volume access date/time */
+    uint32_t btime;               /* volume backup date/time */
+    uint32_t chksum;              /* home block checksum */
+    uint32_t features;            /* file system features */
+    uint32_t options;             /* file system options */
+    uint32_t index[FSYS_MAX_ALTS]; /* up to n ptrs to index.sys files */
+	uint32_t boot[FSYS_MAX_ALTS];	/* up to n ptrs to boot file (added with version 1.3) */
+	uint32_t max_lba;			/* number of LBA's allocated to this volume (added with version 1.3 */
+	uint32_t hb_range;			/* just for fsysdmp's benefit (added with version 1.4) */
+	uint32_t upd_flag;			/* update indicator when set (added with version 1.5) */
+} FsysHomeBlock15;
+
+typedef struct {
+    uint32_t id;                   /* block ID type. s/b FEEDF00D */
+    uint16_t hb_minor;            /* home block minor version */
+    uint16_t hb_major;            /* home block major version */
+    uint16_t hb_size;             /* size in bytes of home block struct */
+    uint16_t fh_minor;            /* file header minor version */
+    uint16_t fh_major;            /* file header major version */
+    uint16_t fh_size;             /* size in bytes of file header struct */
+    uint16_t fh_ptrs;             /* number of retrieval pointers in a file header */
+    uint16_t efh_minor;           /* extension file header minor version */
+    uint16_t efh_major;           /* extension file header major version */
+    uint16_t efh_size;            /* size in bytes of extension file header struct */
+    uint16_t efh_ptrs;            /* number of retrieval pointers in an extension file header */
+    uint16_t rp_minor;            /* retrieval pointer minor version */
+    uint16_t rp_major;            /* retrieval pointer major version */
+    uint16_t rp_size;             /* size in bytes of retrieval pointer struct */
+    uint16_t cluster;             /* blocks per cluster */
+    uint16_t maxalts;             /* number of alternates on this volume */
+	uint32_t def_extend;		  /* default number of clusters to extend files */
+    uint32_t ctime;               /* volume creation date/time */
+    uint32_t mtime;               /* volume modification date/time */
+    uint32_t atime;               /* volume access date/time */
+    uint32_t btime;               /* volume backup date/time */
+    uint32_t chksum;              /* home block checksum */
+    uint32_t features;            /* file system features */
+    uint32_t options;             /* file system options */
+    uint32_t index[FSYS_MAX_ALTS]; /* up to n ptrs to index.sys files */
+	uint32_t boot[FSYS_MAX_ALTS];	/* up to n ptrs to boot file (added with version 1.3) */
+	uint32_t max_lba;			/* number of LBA's allocated to this volume (added with version 1.3 */
+	uint32_t hb_range;			/* just for fsysdmp's benefit (added with version 1.4) */
+	uint32_t upd_flag;			/* update indicator when set (added with version 1.5) */
+	uint32_t boot1[FSYS_MAX_ALTS];	/* up to n ptrs to secondary boot file (added with version 1.6) */
+	uint32_t boot2[FSYS_MAX_ALTS];	/* up to n ptrs to tertiary boot file (added with version 1.6) */
+	uint32_t boot3[FSYS_MAX_ALTS];	/* up to n ptrs to (?)ary boot file (added with version 1.6) */
+} FsysHomeBlock16;
+
+typedef struct {
     uint32_t id;			/* block ID type. s/b FEEDF00D */
     uint16_t hb_minor;		/* home block minor version */
     uint16_t hb_major;		/* home block major version */
@@ -445,12 +610,6 @@ typedef struct home_block {
     uint32_t boot2[FSYS_MAX_ALTS];	/* up to n ptrs to tertiary boot file  (added with version 1.6) */
     uint32_t boot3[FSYS_MAX_ALTS];	/* up to n ptrs to (?)ary boot file  (added with version 1.6) */
     uint32_t journal[FSYS_MAX_ALTS]; /* ptrs to the journal fileheader  (added with version 1.7) */
-} FsysHomeBlock17;
-
-typedef union
-{
-	FsysHomeBlock11 hb11;
-	FsysHomeBlock17 hb17;
 } FsysHomeBlock;
 
 /* Description of retrieval pointer */
@@ -823,6 +982,8 @@ typedef struct fsys_volume {
 /* Description of volume init parameters */
 
 typedef struct fsys_initv {
+	int hb_major;		/* home block version to init to (0 through 7) */
+	int hb_minor;		/* home block version to init to (0 through 7) */
     int cluster;		/* number of sectors per cluster */
     int index_sectors;		/* number of sectors for initial index file allocation */
     int free_sectors;		/* number of sectors for initial freemap file allocation */

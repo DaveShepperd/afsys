@@ -5,13 +5,14 @@
 #endif
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <getopt.h>
 #include <locale.h>
 #include <stdarg.h>
 #include <errno.h>
 #include <string.h>
 #include <ctype.h>
-#include <unistd.h>
-#include <stdlib.h>
 #include <sys/types.h>
 #include <utime.h>
 #include <time.h>
@@ -26,10 +27,12 @@
 #include "h_hdparse.h"
 #include "version.h"
 
+char *afsys_name;
 char *image_name;
 int default_copies = 1;
 int debug_level;
 int debug_mode;     /* Keep from sucking in all of libos */
+int requestedHomeBlockVersion = FSYS_VERSION_HB_MINOR;
 
 void exit(int why)
 {
@@ -249,6 +252,7 @@ static int mk_upaths(const char *orig_path)
 #define DO_QUIETLY	(0x0200)
 #define DO_VERIFY	(0x0400)
 #define DO_CHKSUM	(0x0800)
+#define DO_DIR_H	(0x1000)
 
 #define AFSYS_DIR_Q	(0x01)		/* No totals */
 #define AFSYS_DIR_F	(0x02)		/* command file format */
@@ -501,19 +505,25 @@ static int get_home_block(QioIOQ *ioq, const char *virt, int dowhat)
 
 int is_boot_file(const char *fname)
 {
-	FsysHomeBlock17 *hb17 = &home_block.hbu.homeblk.hb17;
+	FsysHomeBlock *hbPtr = &home_block.hbu.homeblk;
     U32 lbas[FSYS_MAX_ALTS];
     int sts = -1;
 	
-	if ( hb17->hb_minor > 1 )
+	if ( hbPtr->hb_minor > 1 )
 	{
 		sts = get_lbas(fname, lbas);
 		if (sts >= 0)
 		{
-			if (lbas[0] == hb17->boot[0]) return 0;
-			if (lbas[0] == hb17->boot1[0]) return 1;
-			if (lbas[0] == hb17->boot2[0]) return 2;
-			if (lbas[0] == hb17->boot3[0]) return 3;
+			if (lbas[0] == hbPtr->boot[0]) return 0;
+			if ( hbPtr->hb_minor >= 7 )
+			{
+				if ( lbas[0] == hbPtr->boot1[0] )
+					return 1;
+				if (lbas[0] == hbPtr->boot2[0])
+					return 2;
+				if (lbas[0] == hbPtr->boot3[0])
+					return 3;
+			}
 			sts = -1;
 		}
 	}
@@ -522,11 +532,12 @@ int is_boot_file(const char *fname)
 
 static int mark_home_block( unsigned long time, U32 *lbas, int which_boot, int dowhat )
 {
-	FsysHomeBlock17 *hb17;
-	FsysHomeBlock11 *hb11;
+	FsysHomeBlock *hbPtr;
+	FsysHomeBlock10 *hb0Ptr;
     U32 *lp, cksum;
     int ii, jj, sts;
     QioIOQ *ioq;
+	U32 *cksumPtr, *bootlbas=NULL;
 
     ioq = qio_getioq();
     if (!ioq)
@@ -549,41 +560,51 @@ static int mark_home_block( unsigned long time, U32 *lbas, int which_boot, int d
         qio_freeioq(ioq);
         return ii;
     }
-	hb17 = &home_block.hbu.homeblk.hb17;
-	hb11 = &home_block.hbu.homeblk.hb11;
-    if ( hb17->hb_minor >= 7 && lbas && which_boot >= 0 && which_boot < 4)
-    {
-		U32 *bootlbas;
-        if (which_boot == 0)
-        {
-            bootlbas = hb17->boot;
-        }
-        else
-        {
-            bootlbas = hb17->boot1 + (which_boot-1)*FSYS_MAX_ALTS;
-        }
-        for ( jj=0; jj < FSYS_MAX_ALTS; ++jj )
-        {
-            bootlbas[jj] = lbas[jj];   
-        }
-    }
-	if ( hb17->hb_minor >= 7 )
+	hbPtr = &home_block.hbu.homeblk;
+	hb0Ptr = (FsysHomeBlock10 *)&home_block.hbu.homeblk;
+	cksumPtr = &hbPtr->chksum;
+	switch (hbPtr->hb_minor)
 	{
-		hb17->chksum = 0;
-		hb17->upd_flag = time;
+	case 1:
+		if ( hbPtr->hb_size == (int)sizeof(FsysHomeBlock10) )
+			cksumPtr = &hb0Ptr->chksum;
+		break;
+	case 3:
+    case 4:
+    case 5:
+    case 6:
+		if ( which_boot )
+		{
+			printf("Boot file other than 0 not settable on header version %d.%d\n", hbPtr->hb_major, hbPtr->hb_minor);
+			qio_freeioq(ioq);
+			return -1;
+		}
+		bootlbas = hbPtr->boot;
+		break;
+	case 7:
+		hbPtr->upd_flag = time;
+		if ( !which_boot )
+			bootlbas = hbPtr->boot;
+		else
+			bootlbas = hbPtr->boot1 + (which_boot - 1) * FSYS_MAX_ALTS;
+		break;
+	default:
+		printf("Boot file not settable on header version %d.%d\n", hbPtr->hb_major, hbPtr->hb_minor);
+		qio_freeioq(ioq);
+		return -1;
 	}
-	else
+	if ( bootlbas )
 	{
-		hb11->chksum = 0;
+		for ( jj = 0; jj < FSYS_MAX_ALTS; ++jj )
+		{
+			bootlbas[jj] = lbas[jj];   
+		}
 	}
-    for (jj=0,cksum=0,lp=(U32*)hb17; jj < 512/4; ++jj)
+    for (jj=0,cksum=0,lp=(U32*)hbPtr; jj < BYTES_PER_SECTOR/4; ++jj)
     {
-        cksum += *lp++;         /* checksum the entire homeblock regardless of its size */
+        cksum += *lp++;
     }
-	if ( hb17->hb_minor >= 7 )
-		hb17->chksum = 0-cksum;
-	else
-		hb11->chksum = 0-cksum;
+	*cksumPtr = 0-cksum;
     for (ii=0; ii < FSYS_MAX_ALTS; ++ii)
     {
         int retry; 
@@ -591,8 +612,8 @@ static int mark_home_block( unsigned long time, U32 *lbas, int which_boot, int d
         {
             sts = qiow_writewpos(ioq,
 								 home_block.abs_lba[ii],
-								 hb17,
-								 512);   /* write HB */
+								 hbPtr,
+								 BYTES_PER_SECTOR);   /* write HB */
             if (!QIO_ERR_CODE(sts))
 				break;
         }
@@ -681,7 +702,8 @@ static int unix_to_game(const char *game_name, const char *unix_name, int ncopie
     ioq = qio_getioq();
     do
     {
-        if ((dowhat&DO_FORCE)) break;       /* go ahead and do it anyway */
+        if ((dowhat&DO_FORCE))
+			break;       /* go ahead and do it anyway */
         memset(&spc, 0, sizeof(spc));
         spc.spc.path = game_name;
         spc.spc.mode = O_RDONLY;
@@ -1044,12 +1066,15 @@ static int do_it(int dowhat, ParseUnion *pf, FILE *ofp)
             qiow_close(ioq);
             memset(&ivol, 0, sizeof(ivol)); /* in case I add more fields later */
             ivol.cluster = 1;
+			ivol.hb_major = FSYS_VERSION_HB_MAJOR;
+			ivol.hb_minor = requestedHomeBlockVersion;
             ivol.index_sectors = pf->v.index_sectors ? pf->v.index_sectors : 100;
             ivol.free_sectors = pf->v.free_sectors ? pf->v.free_sectors : 110;
             ivol.root_sectors = pf->v.root_sectors ? pf->v.root_sectors : 120;
             ivol.def_extend = pf->v.def_extend ? pf->v.def_extend : 130;
 #if (FSYS_FEATURES&FSYS_FEATURES_JOURNAL)
-            ivol.journal_sectors = pf->v.jou_sectors ? pf->v.jou_sectors : 1*1024*1024/512;
+			if ( ivol.hb_minor >= FSYS_VERSION_HB_MINOR )
+				ivol.journal_sectors = pf->v.jou_sectors ? pf->v.jou_sectors : 1 * 1024 * 1024 / 512;
 #endif
             ivol.max_lba = pf->v.max_lba;
             ivol.hb_range = pf->v.hb_range;
@@ -1302,112 +1327,137 @@ static int get_record(FILE *ifp, const char *pipe_name, char *outp, int osize)
     return len;
 }
 
-static void help_him(void)
-{
-	printf("afsys Version %s\n", VERSION);
-    fputs("Usage: afsys"
-#if HOST_BOARD_CLASS && ((HOST_BOARD & HOST_BOARD_CLASS) == I86_PC)
-          " -U path [-P|-N]"
-#else
-          " -Un"
-#endif
-		  " [-s name] [-c name] [[-F] [-Dn] [-l[qf]] [-t]|[-u] [-f] [-q]"
-          " [a=name] [u=name]\n", stdout);
-    fputs("where  -F       initialize the Atari volume\n", stdout);
-    fputs("       -c name  read commands from file 'name'. Can be fifo. ('-' means stdin).\n", stdout);
-    fputs("       -s name  write command status to file 'name'.\n", stdout);
-#if HOST_BOARD_CLASS && ((HOST_BOARD & HOST_BOARD_CLASS) != I86_PC)
-    fputs("       -Un      'n' is 0 or 1 for unit (drive) 0 or 1 (default=0)\n", stdout);
-#else
-    fputs("       -U path  path to Atari disk or image file. REQUIRED parameter (i.e. /dev/sdj or <path>/fubar.img)\n", stdout);
-    fputs("       -P       Expect partition table on disk or in image file\n", stdout);
-    fputs("       -N       Do not put or use partition table on disk or in image file\n", stdout);
-#endif
-    fputs("       -Dn      'n' is debug level, 0-F. Default is 0\n", stdout);
-    fputs("       -d       delete the file spec'd by a=xxx\n", stdout);
-    fputs("       a=name   'name' on Atari filesystem\n", stdout);
-    fputs("       u=name   'name' on Unix filesystem\n", stdout);
-    fputs("                 (A single dash, '-', means use stdin or stdout)\n", stdout);
-    fputs("       -t       copy Unix file _TO_ Atari filesystem\n", stdout);
-    fputs("       -u       copy Unix file _FROM_ Atari filesystem\n", stdout);
-    fputs("                 (If not asking for directory, there must be a filename [a= or u= or -c] and either a -t or -u but not both.)\n", stdout);
-    fputs("       -f       Ignore file dates/sizes. Copy them anyway.\n", stdout);
-    fputs("       -l       Get directory listing of Atari filesystem\n", stdout);
-    fputs("       -ll      Get extended directory listing of Atari filesystem\n", stdout);
-    fputs("       -lf      Emit directory listing in command file format\n", stdout);
-    fputs("       -lq      Get directory listing of Atari filesystem w/o totals\n", stdout);
-    fputs("       -q       Don't output anything to stdout\n", stdout);
-}
-
 extern int ide_init(int readOnly);
 
-static void show_header_details(FILE *ofp, FsysHomeBlock *hbAny)
+static void show_header_details(FILE *ofp, FsysHomeBlock *hbPtr)
 {
-	if ( hbAny->hb17.hb_minor >= 7 )
-	{
-		FsysHomeBlock17 *hb = &hbAny->hb17;
-		fprintf(ofp, "Headers found    ver/size: Home=%d.%d/%d, File=%d.%d/%d,"
-	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-			   " EFile=%d.%d/%d,"
-	#endif
-			   " RP=%d.%d/%d, RPs=%d. MaxAlts=%d\n",
-			   hb->hb_major, hb->hb_minor, hb->hb_size,
-			   hb->fh_major, hb->fh_minor, hb->fh_size,
-	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-			   hb->efh_major, hb->efh_minor, hb->efh_size,
-	#endif
-			   hb->rp_major, hb->rp_minor, hb->rp_size,
-			   hb->fh_ptrs,
-			   hb->maxalts
-			   );
-		fprintf(ofp,"Headers expected ver/size: Home=%d.%d/%ld, File=%d.%d/%ld,"
-	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-			   " EFile=%d.%d/%ld,"
-	#endif
-			   " RP=%d.%d/%ld, RPs=%ld. Maxalts=%d\n",
-			   FSYS_VERSION_HB_MAJOR, FSYS_VERSION_HB_MINOR, sizeof(FsysHomeBlock),
-			   FSYS_VERSION_FH_MAJOR, FSYS_VERSION_FH_MINOR, sizeof(FsysHeader),
-	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-			   FSYS_VERSION_EFH_MAJOR, FSYS_VERSION_EFH_MINOR, sizeof(FsysEHeader),
-	#endif
-			   FSYS_VERSION_RP_MAJOR, FSYS_VERSION_RP_MINOR, sizeof(FsysRetPtr),
-			   FSYS_MAX_FHPTRS,
-			   FSYS_MAX_ALTS
-			   );
-	}
-	else
-	{
-		FsysHomeBlock11 *hb = &hbAny->hb11;
-		fprintf(ofp, "Headers found    ver/size: Home=%d.%d/%d, File=%d.%d/%d,"
-	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-			   " EFile=%d.%d/%d,"
-	#endif
-			   " RP=%d.%d/%d, RPs=%d. MaxAlts=%d\n",
-			   hb->hb_major, hb->hb_minor, hb->hb_size,
-			   hb->fh_major, hb->fh_minor, hb->fh_size,
-	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-			   hb->efh_major, hb->efh_minor, hb->efh_size,
-	#endif
-			   hb->rp_major, hb->rp_minor, hb->rp_size,
-			   hb->fh_ptrs,
-			   hb->maxalts
-			   );
-		fprintf(ofp,"Headers expected ver/size: Home=%d.%d/%ld, File=%d.%d/%ld,"
-	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-			   " EFile=%d.%d/%ld,"
-	#endif
-			   " RP=%d.%d/%ld, RPs=%ld. Maxalts=%d\n",
-			   FSYS_VERSION_HB_MAJOR, FSYS_VERSION_HB_MINOR, sizeof(FsysHomeBlock),
-			   FSYS_VERSION_FH_MAJOR, FSYS_VERSION_FH_MINOR, sizeof(FsysHeader),
-	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-			   FSYS_VERSION_EFH_MAJOR, FSYS_VERSION_EFH_MINOR, sizeof(FsysEHeader),
-	#endif
-			   FSYS_VERSION_RP_MAJOR, FSYS_VERSION_RP_MINOR, sizeof(FsysRetPtr),
-			   FSYS_MAX_FHPTRS,
-			   FSYS_MAX_ALTS
-			   );
-	}
+	fprintf(ofp, "Headers found    ver/size: Home=%d.%d/%d, File=%d.%d/%d,"
+#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+		   " EFile=%d.%d/%d,"
+#endif
+		   " RP=%d.%d/%d, RPs=%d. MaxAlts=%d\n"
+		   ,hbPtr->hb_major, hbPtr->hb_minor, hbPtr->hb_size
+		   ,hbPtr->fh_major, hbPtr->fh_minor, hbPtr->fh_size
+#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+		   ,hbPtr->efh_major, hbPtr->efh_minor, hbPtr->efh_size
+#endif
+		   ,hbPtr->rp_major, hbPtr->rp_minor, hbPtr->rp_size
+		   ,hbPtr->fh_ptrs
+		   ,hbPtr->maxalts
+		   );
+	fprintf(ofp,"Headers expected ver/size: Home=%d.%d/%ld, File=%d.%d/%ld,"
+#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+		   " EFile=%d.%d/%ld,"
+#endif
+		   " RP=%d.%d/%ld, RPs=%ld. Maxalts=%d\n",
+		   FSYS_VERSION_HB_MAJOR, FSYS_VERSION_HB_MINOR, sizeof(FsysHomeBlock),
+		   FSYS_VERSION_FH_MAJOR, FSYS_VERSION_FH_MINOR, sizeof(FsysHeader),
+#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
+		   FSYS_VERSION_EFH_MAJOR, FSYS_VERSION_EFH_MINOR, sizeof(FsysEHeader),
+#endif
+		   FSYS_VERSION_RP_MAJOR, FSYS_VERSION_RP_MINOR, sizeof(FsysRetPtr),
+		   FSYS_MAX_FHPTRS,
+		   FSYS_MAX_ALTS
+		   );
 }
+
+static void help_him(int quietly)
+{
+	printf("%s Version %s\n", afsys_name, VERSION);
+    printf("Usage: %s [args]\n", afsys_name);
+	if ( quietly )
+	{
+		printf("Use --help for more\n");
+		return;
+	}
+	fputs("where [args] can be one or more of:\n", stdout);
+#if HOST_BOARD_CLASS && ((HOST_BOARD & HOST_BOARD_CLASS) != I86_PC)
+	fputs("       --unit=<n>            'n' is 0 or 1 for unit (drive) 0 or 1 (default=0)\n",stdout);
+#else
+	fputs("       --image=<path>    path to Atari disk or image file. REQUIRED parameter (i.e. /dev/sdj or <path>/fubar.img)\n",stdout);
+#endif
+	fputs("       --help            This message\n", stdout);
+	fputs("       --dir or --l      Get directory listing of Atari filesystem\n", stdout);
+	fputs("       --ll              Get extended directory listing of Atari filesystem\n", stdout);
+	fputs("       --lf              Emit directory listing in command file format\n", stdout);
+	fputs("       --lq              Get directory listing of Atari filesystem w/o totals\n", stdout);
+	fputs("       --lh              Display home block details\n", stdout);
+	fputs("       --command=<path>  Read commands from <path>. Can be fifo. (<path> of '-' means stdin).\n",stdout);
+	fputs("       --cmd=<path>      Same as --command.\n",stdout);
+	fputs("       --to_atari        Copy Unix file _TO_ Atari filesystem\n", stdout);
+	fputs("       --to_unix         Copy Unix file _FROM_ Atari filesystem\n", stdout);
+	fputs("                         (If not asking for directory, there must be a filename [--atari= or --unix= or --command=] and either a --to_atari or --to_unix but not both.)\n", stdout);
+	fputs("       --force           Always copy files ignoring file dates/sizes.\n", stdout);
+	fputs("       --delete=<name>   Delete the atari file spec'd <name>\n", stdout);
+	fputs("       --log=<path>      Log command status to file at <path>.\n", stdout);
+	fputs("       --debug=<n>       Specify the debug level, 0-15. Default is 0\n", stdout);
+	fputs("       --init[=n]        Initialize the Atari volume. 'n' is optional homeblock version, 0-7, default=7\n", stdout);
+#if HOST_BOARD_CLASS && ((HOST_BOARD & HOST_BOARD_CLASS) != I86_PC)
+	fputs("       --unit=<n>        'n' is 0 or 1 for unit (drive) 0 or 1 (default=0)\n",stdout);
+#else
+	fputs("       --partition       Expect partition table on disk or in image file\n", stdout);
+	fputs("       --no_partition    Do not put or use partition table on disk or in image file\n", stdout);
+#endif
+	fputs("       --quiet           Don't output anything to stdout\n", stdout);
+}
+
+typedef enum
+{
+	OPT_FORCE=1,
+	OPT_HELP,
+	OPT_INIT,
+	OPT_CMD,
+	OPT_DELETE,
+	OPT_LOG,
+#if HOST_BOARD_CLASS && ((HOST_BOARD & HOST_BOARD_CLASS) != I86_PC)
+	OPT_UNIT,
+#else
+	OPT_IMAGE,
+	OPT_PARTITION,
+	OPT_NO_PARTITION,
+#endif
+	OPT_DEBUG,
+	OPT_TO_ATARI,
+	OPT_TO_UNIX,
+	OPT_DIR,
+	OPT_DIREXT,
+	OPT_DIRFULL,
+	OPT_DIRQUIET,
+	OPT_DIRHOME,
+	OPT_QUIET,
+	OPT_VERIFY,
+	OPT_MAX
+} OptionsEnum_t;
+
+static const struct option Long_options[] =
+{
+	{"init", optional_argument, NULL, OPT_INIT },
+	{"help", no_argument, NULL, OPT_HELP },
+	{"force", no_argument,	NULL, OPT_FORCE },
+	{"command", required_argument, NULL, OPT_CMD },
+	{"cmd", required_argument, NULL, OPT_CMD },
+	{"delete", required_argument, NULL, OPT_DELETE },
+	{"log", required_argument, NULL, OPT_LOG },
+#if HOST_BOARD_CLASS && ((HOST_BOARD & HOST_BOARD_CLASS) != I86_PC)
+	{"unit", required_argument, NULL, OPT_UNIT },
+#else
+	{"image", required_argument, NULL, OPT_IMAGE },
+	{"partition", no_argument, NULL, OPT_PARTITION },
+	{"no_partition", no_argument, NULL, OPT_NO_PARTITION },
+#endif
+	{"debug", required_argument, NULL, OPT_DEBUG },
+	{"to_atari", no_argument, NULL, OPT_TO_ATARI },
+	{"to_unix", no_argument, NULL, OPT_TO_UNIX },
+	{"dir", no_argument, NULL, OPT_DIR },
+	{"l", no_argument, NULL, OPT_DIR },
+	{"lh", no_argument, NULL, OPT_DIRHOME },
+	{"ll", no_argument, NULL, OPT_DIREXT },
+	{"lf", no_argument, NULL, OPT_DIRFULL },
+	{"lq", no_argument, NULL, OPT_DIRQUIET },
+	{"quiet", no_argument, NULL, OPT_QUIET },
+	{"verify", no_argument, NULL, OPT_VERIFY },
+   {0,         0,                 NULL,  0 }
+};
 
 int main(int argc, char *argv[])
 {
@@ -1415,247 +1465,157 @@ int main(int argc, char *argv[])
     int cp0;
 #else
     int usePartitionTable=FSYS_PARTITION_MAYBE;
-    char *device_name=0;
 #endif
-    int unit=0;
+    int optIndex,unit=0;
     int dowhat=0, sts;
-    char *unix_name=0, *atari_name=0, *pipe_name=0, *status_name=0;
-    char *s, c, tphys[16];
+    char *atari_name=NULL, *pipe_name=NULL, *log_name=NULL;
+    char *endp, tphys[16];
     ParseUnion tpu, tvol;
-
-#if 0
-    if ( sizeof(long) > 4 )
+	FsysHomeBlock *hbPtr;
+	
+    afsys_name = argv[0];
+	if ( argc < 2 )
+	{
+		help_him(1);
+		return 1;
+	}
+	while ( 1 )
     {
-        long lsz=sizeof(long), isz=sizeof(int), psz=sizeof(char *);
-        printf("Sorry, this program, as written, has to be built as a 32 bit app.\n\tsizeof(long)=%ld, sizeof(int)=%ld, sizeof(*)=%ld, need 4, 4, 'don't care' respectively\n",
-               lsz, isz, psz);
-        return 1;
-    }
-#endif
-    image_name = argv[0];
-    --argc;
-    ++argv;
-    while (argc > 0)
-    {
-        int plus;
-        s = *argv;
-        c = *s++;
-        if (c != '-' && c != '+') break;
-        plus = (c == '+') ? 1 : 0;
-        while (s && (c = *s++))
-        {
-            switch (c)
-            {
-            case 'c':
-            case 's':
-                if (!*s)
-                {
-                    --argc;
-                    if (argc < 1)
-                    {
-                        fprintf(stderr, "Need a name on '%c' option\n", c);
-                        help_him();
-                        return 11;
-                    }
-                    ++argv;
-                    s = *argv;
-                }
-                if (c == 'c')
-                {
-                    pipe_name = s;
-                }
-                else
-                {
-                    status_name = s;
-                }
-                s = 0;
-                break;
-            case 'd':
-                if (plus)
-                {
-                    dowhat &= ~DO_DELETE;
-                }
-                else
-                {
-                    dowhat |= DO_DELETE;
-                }
-                break;
-            case 'D':
-                c = *s++;
-                if (islower(c))
-                    c = toupper(c);
-                if (c >= 'A' && c <= 'F')
-                {
-                    c = c-'A' + 10;
-                }
-                else
-                {
-                    c -= '0';
-                }
-                if (c < 0 || c > 15)
-                {
-                    fprintf(stderr, "Invalid debug level: %s (%d)\n", s-1, c);
-                    return 10;
-                }
-                debug_level = c;
-                break;
-            case 'f':
-                if (plus)
-                {
-                    dowhat &= ~DO_FORCE;
-                }
-                else
-                {
-                    dowhat |= DO_FORCE;
-                }
-                break;
-            case 'F':
-                if (plus)
-                {
-                    dowhat &= ~DO_INIT;
-                }
-                else
-                {
-                    dowhat |= DO_INIT;
-                }
-                break;
-            case 'l':
-                if (plus)
-                {
-                    dowhat &= ~(DO_DIR|DO_DIR_Q|DO_DIR_F|DO_DIR_L);
-                }
-                else
-                {
-                    dowhat |= DO_DIR;
-                    if (*s == 'q')
-                    {
-                        dowhat |= DO_DIR_Q;
-                        ++s;
-                    }
-                    else if (*s == 'f')
-                    {
-                        dowhat |= DO_DIR_F|DO_DIR_Q;
-                        ++s;
-                    }
-                    else if (*s == 'l')
-                    {
-                        dowhat |= DO_DIR_L;
-                        ++s;
-                    }
-                }
-                break;
-            case 'q':
-                if (plus)
-                {
-                    dowhat &= ~DO_QUIETLY;
-                }
-                else
-                {
-                    dowhat |= DO_QUIETLY;
-                }
-                break;
-            case 't':
-                if (plus)
-                {
-                    dowhat &= ~DO_TOATARI;
-                }
-                else
-                {
-                    dowhat |= DO_TOATARI;
-                }
-                break;
-            case 'u':
-                if (plus)
-                {
-                    dowhat &= ~DO_TOUNIX;
-                }
-                else
-                {
-                    dowhat |= DO_TOUNIX;
-                }
-                break;
-            case 'U':
+		int optArg;
+		
+		optArg = getopt_long(argc, argv, "", Long_options, &optIndex);
+		switch (optArg)
+		{
+		case OPT_HELP:
+			help_him(0);
+			return 1;
+		case OPT_CMD:
+			pipe_name = optarg;
+			break;
+		case OPT_LOG:
+			log_name = optarg;
+			break;
+		case OPT_DEBUG:
+			endp = NULL;
+			debug_level = strtol(optarg,&endp,0);
+			if ( !endp || *endp )
+			{
+				fprintf(stderr, "Invalid debug level: %s (%d)\n", optarg,debug_level);
+				return 10;
+			}
+			break;
+		case OPT_FORCE:
+			dowhat |= DO_FORCE;
+			break;
+		case OPT_INIT:
+			dowhat |= DO_INIT;
+			if ( optarg )
+			{
+				endp = NULL;
+				requestedHomeBlockVersion = strtol(optarg, &endp, 0);
+				if ( !endp || *endp || requestedHomeBlockVersion < 0 || requestedHomeBlockVersion > FSYS_VERSION_HB_MINOR )
+				{
+					fprintf(stderr, "Invalid argument for --init. Must be number from 0 to %d. Is %s\n",
+							FSYS_VERSION_HB_MINOR, optarg);
+					return 10;
+				}
+			}
+			break;
+		case OPT_DIR:
+			dowhat |= DO_DIR;
+			break;
+		case OPT_DIRQUIET:
+			dowhat |= DO_DIR_Q|DO_DIR;
+			break;
+		case OPT_DIRFULL:
+			dowhat |= DO_DIR|DO_DIR_F|DO_DIR_Q;
+			break;
+		case OPT_DIREXT:
+			dowhat |= DO_DIR|DO_DIR_L;
+			break;
+		case OPT_DIRHOME:
+			dowhat |= DO_DIR_H;
+			break;
+		case OPT_QUIET:
+			dowhat |= DO_QUIETLY;
+			break;
+		case OPT_TO_ATARI:
+			dowhat |= DO_TOATARI;
+			break;
+		case OPT_TO_UNIX:
+			dowhat |= DO_TOUNIX;
+			break;
 #if HOST_BOARD_CLASS && ((HOST_BOARD & HOST_BOARD_CLASS) != I86_PC)
-                c = *s++;
-                if (c != '0' && c != '1' && c != '3')
-                {
-                    fprintf(stderr, "Invalid unit (drive) number: %s\n", s-1);
-                    return 10;
-                }
-                unit = c - '0';
+		case OPT_UNIT:
+			endp = NULL;
+			unit = strtol(optarg,&endp,0);
+			if ( !endp || *endp || unit < 0 || unit > 3 || unit == 2 )
+			{
+				fprintf(stderr, "Invalid unit (drive) number: %s. Can only be 0, 1 or 3\n", optarg);
+				return 10;
+			}
+			break;
 #else
-                if (!*s)
-                {
-                    --argc;
-                    if (argc < 1)
-                    {
-                        fprintf(stderr, "Need a name on '%c' option\n", c);
-                        help_him();
-                        return 11;
-                    }
-                    ++argv;
-                    s = *argv;
-                }
-                device_name = s;
-                s = 0;
+		case OPT_IMAGE:
+			image_name = optarg;
+			break;
+		case OPT_PARTITION:
+			usePartitionTable = FSYS_PARTITION_ALWAYS;
+			break;
+		case OPT_NO_PARTITION:
+			usePartitionTable = FSYS_PARTITION_NEVER;
+			break;
 #endif
-                break;
-#if HOST_BOARD_CLASS && ((HOST_BOARD & HOST_BOARD_CLASS) == I86_PC)
-            case 'P':
-                usePartitionTable = FSYS_PARTITION_ALWAYS;
-                break;
-            case 'N':
-                usePartitionTable = FSYS_PARTITION_NEVER;
-                break;
-#endif
-            case 'v':
-                if (plus)
-                {
-                    dowhat &= ~DO_VERIFY;
-                }
-                else
-                {
-                    dowhat |= DO_VERIFY;
-                }
-                break;
-            default:
-                fprintf(stderr, "Unrecognised option: %s\n", s-1);
-                if (!(dowhat&DO_QUIETLY)) help_him();
-                return 1;
-            }
-        }
-        --argc;
-        ++argv;
-    }       
+		case OPT_VERIFY:
+			dowhat |= DO_VERIFY;
+			break;
+		case OPT_DELETE:
+			atari_name = optarg;
+			dowhat |= DO_DELETE;
+			break;
+		default:
+			if ( optArg < 0 )
+				break;
+			fprintf(stderr, "Unrecognised argument: %s, cc=%d(0x%X)\n", argv[optind], optArg, optArg);
+			help_him(1);
+			return 1;
+		}
+		if ( optArg < 0 )
+			break;
+	}
+	if ( optind < argc )
+	{
+		help_him(1);
+		return 1;
+	}
 #if HOST_BOARD_CLASS && ((HOST_BOARD & HOST_BOARD_CLASS) == I86_PC)
     setlocale(LC_ALL,"");
-    if ( !device_name )
+    if ( !image_name )
     {
-        fprintf(stderr, "Error: A -U parameter is required.\n");
+        fprintf(stderr, "Error: An --image argument is required.\n");
         return 2;
     }
-    else
     {
         char *list[1];
-        list[0] = device_name;
+        list[0] = image_name;
         if ( (dowhat&DO_INIT) && usePartitionTable == FSYS_PARTITION_MAYBE )
         {
-            fprintf(stderr,"Error: Cannot init f/s (-F) without also specifying either -N or -P\n");
+            fprintf(stderr,"Error: Cannot init f/s (--init) without also specifying either --no_partition or --partition\n");
             return 2;
         }
         fsys_set_hd_names(n_elts(list),list,usePartitionTable);
     }
 #endif
-    if (!status_name)
+    if (!log_name)
     {
         err_status = stderr;
     }
     else
     {
-        err_status = fopen(status_name, "w");
+        err_status = fopen(log_name, "w");
         if (!err_status)
         {
-            fprintf(stderr, "Unable to open status file %s: %s\n", status_name, strerror(errno));
+            fprintf(stderr, "Unable to open status file %s: %s\n", log_name, strerror(errno));
             return 2;
         }
     }
@@ -1668,7 +1628,7 @@ int main(int argc, char *argv[])
     }
 #endif
     qio_init();
-    ide_init((dowhat&(DO_DIR|DO_TOUNIX))?1:0);
+    ide_init((dowhat&(DO_DIR|DO_DIR_H|DO_TOUNIX))?1:0);
     fsys_init();
     if ( !(dowhat&DO_INIT) )
     {
@@ -1681,35 +1641,34 @@ int main(int argc, char *argv[])
 		if ( debug_level )
 			printf("Found home blocks at sectors 0x%08X, 0x%08X and 0x%08X\n",
 				   home_block.abs_lba[0], home_block.abs_lba[1], home_block.abs_lba[2]);
-    }
-	if ( home_block.hbu.homeblk.hb11.hb_minor >= 7 )
-	{
-		FsysHomeBlock17 *hb=&home_block.hbu.homeblk.hb17;
-		if (   hb->hb_size != (int)sizeof(FsysHomeBlock)
-			|| hb->fh_size != (int)sizeof(FsysHeader)
+		hbPtr = &home_block.hbu.homeblk;
+		if (    hbPtr->hb_major != 1 
+			 || hbPtr->hb_minor < 1
+			 || hbPtr->hb_minor > 7
+			)
+		{
+			fprintf(stderr,"Header block with version %d.%d not supported\n",
+				hbPtr->hb_major, hbPtr->hb_minor);
+			show_header_details(stderr,&home_block.hbu.homeblk);
+			return 1;		
+		}
+		if (   hbPtr->hb_size < (int)sizeof(FsysHomeBlock10)
+			|| hbPtr->hb_size > (int)sizeof(FsysHomeBlock)
+			|| hbPtr->fh_major != FSYS_VERSION_FH_MAJOR
+			|| hbPtr->fh_minor < 1
+			|| hbPtr->fh_minor > FSYS_VERSION_FH_MINOR
+			|| hbPtr->fh_size != (int)sizeof(FsysHeader)
 	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-			|| hb->efh_size != (int)sizeof(FsysEHeader)
+			|| hbPtr->efh_major != FSYS_VERSION_EFH_MAJOR
+			|| hbPtr->efh_minor != FSYS_VERSION_EFH_MINOR
+			|| hbPtr->efh_size != (int)sizeof(FsysEHeader)
 	#endif
-			|| hb->rp_size != (int)sizeof(FsysRetPtr)
+			|| hbPtr->rp_major != FSYS_VERSION_RP_MAJOR
+			|| hbPtr->rp_minor != FSYS_VERSION_RP_MINOR
+			|| hbPtr->rp_size != (int)sizeof(FsysRetPtr)
 		   )
 		{
 			fprintf(stderr,"*** WARNING. Structure sizes do not match what afsys was built with. ***\n"
-					"Files may not be readable. Files written to disk may not be readable by the game.\n");
-			show_header_details(stderr,&home_block.hbu.homeblk);
-		}
-		else if ( hb->hb_major != FSYS_VERSION_HB_MAJOR
-				  || hb->hb_minor != FSYS_VERSION_HB_MINOR
-				  || hb->fh_major != FSYS_VERSION_FH_MAJOR
-				  || hb->fh_minor != FSYS_VERSION_FH_MINOR
-	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-				  || hb->efh_major != FSYS_VERSION_EFH_MAJOR
-				  || hb->efh_minor != FSYS_VERSION_EFH_MINOR
-	#endif
-				  || hb->rp_major != FSYS_VERSION_RP_MAJOR
-				  || hb->rp_minor != FSYS_VERSION_RP_MINOR
-				  )
-		{
-			fprintf(stderr,"*** WARNING. Structure versions do not match what afsys was built with. ***\n"
 					"Files may not be readable. Files written to disk may not be readable by the game.\n");
 			show_header_details(stderr,&home_block.hbu.homeblk);
 		}
@@ -1717,138 +1676,41 @@ int main(int argc, char *argv[])
 		{
 			show_header_details(stdout, &home_block.hbu.homeblk);
 		}
-	}
-	else
+    }
+	if ( (dowhat&DO_DIR_H) )
 	{
-		FsysHomeBlock11 *hb=&home_block.hbu.homeblk.hb11;
-		if (   hb->hb_size != (int)sizeof(FsysHomeBlock)
-			|| hb->fh_size != (int)sizeof(FsysHeader)
-	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-			|| hb->efh_size != (int)sizeof(FsysEHeader)
-	#endif
-			|| hb->rp_size != (int)sizeof(FsysRetPtr)
-		   )
-		{
-			fprintf(stderr,"*** WARNING. Structure sizes do not match what afsys was built with. ***\n"
-					"Files may not be readable. Files written to disk may not be readable by the game.\n");
-			show_header_details(stderr,&home_block.hbu.homeblk);
-		}
-		else if ( hb->hb_major != FSYS_VERSION_HB_MAJOR
-				  || hb->hb_minor != FSYS_VERSION_HB_MINOR
-				  || hb->fh_major != FSYS_VERSION_FH_MAJOR
-				  || hb->fh_minor != FSYS_VERSION_FH_MINOR
-	#if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-				  || hb->efh_major != FSYS_VERSION_EFH_MAJOR
-				  || hb->efh_minor != FSYS_VERSION_EFH_MINOR
-	#endif
-				  || hb->rp_major != FSYS_VERSION_RP_MAJOR
-				  || hb->rp_minor != FSYS_VERSION_RP_MINOR
-				  )
-		{
-			fprintf(stderr,"*** WARNING. Structure versions do not match what afsys was built with. ***\n"
-					"Files may not be readable. Files written to disk may not be readable by the game.\n");
-			show_header_details(stderr,&home_block.hbu.homeblk);
-		}
-		else if ( debug_level )
-		{
-			show_header_details(stdout,&home_block.hbu.homeblk);
-		}
+		show_header_details(stderr,&home_block.hbu.homeblk);
+		return 1;		
 	}
 	if ( !pipe_name )
     {
-        if (!argc && !dowhat)
+        if (!dowhat)
         {
-            help_him();
+            help_him(1);
             return 1;
-        }
-        while (argc > 0)
-        {
-            s = *argv;
-            c = *s++;
-            if ((c != 'a' && c != 'u') || *s != '=')
-            {
-                fprintf(stderr, "Unrecognised input option: %s\n", s-1);
-                if (!(dowhat&DO_QUIETLY)) help_him();
-                return 2;
-            }
-            ++s;
-            if (c == 'a')
-            {
-                if (atari_name)
-                {
-                    fprintf(stderr, "Can't have two Atari filenames: %s\n", s);
-                    if (!(dowhat&DO_QUIETLY)) help_him();
-                    return 3;
-                }
-                atari_name = s;
-            }
-            else
-            {
-                if (unix_name)
-                {
-                    fprintf(stderr, "Can't have two Unix filenames: %s\n", s);
-                    if (!(dowhat&DO_QUIETLY)) help_him();
-                    return 3;
-                }
-                unix_name = s;
-            }
-            --argc;
-            ++argv;
-        }   
-        if ((dowhat&DO_DELETE))
-        {
-            if (!atari_name)
-            {
-                fprintf(stderr, "Need to specifiy an Atari name to delete via an a=xxx\n");
-                return 4;
-            }
-            if ((dowhat&(DO_TOATARI|DO_TOUNIX|DO_INIT)))
-            {
-                fprintf(stderr, "-d is mutually exclusive with -t, -f and -I\n");
-                return 5;
-            }
-            if (unix_name)
-            {
-                fprintf(stderr, "Unix name on a 'delete' is ignored\n");
-                unix_name = 0;
-            }
         }
         if ((dowhat&(DO_TOATARI|DO_TOUNIX)))
         {
             if ((dowhat&(DO_TOATARI|DO_TOUNIX)) == (DO_TOATARI|DO_TOUNIX))
             {
-                fprintf(stderr, "Can't have both -t and -u\n");
-                if (!(dowhat&DO_QUIETLY)) help_him();
+                fprintf(stderr, "Can't have both --to_atari and --to_unix\n");
+                if (!(dowhat&DO_QUIETLY))
+					help_him(1);
                 return 4;
             }
-            if ((atari_name && !unix_name))
-            {
-                unix_name = atari_name;
-            }
-            else if ((!atari_name && unix_name))
-            {
-                atari_name = unix_name;
-            }
-			if ( (!atari_name || !unix_name) && !pipe_name )
+			if ( !pipe_name )
 			{
-				fprintf(stderr, "Need to provide a filename with -t and -u either via a=<name> and/or u=<name> or -c <path>\n");
-				if (!(dowhat&DO_QUIETLY)) help_him();
+				fprintf(stderr, "Need to provide a command file via --command=<path>\n");
+				if (!(dowhat&DO_QUIETLY)) 
+					help_him(1);
 				return 4;
 			}
         }
-        else if (!(dowhat&DO_DELETE))
+        if ((dowhat&DO_DIR))
+			dowhat &= ~DO_DIR;
+        if ( !(dowhat&(DO_DIR|DO_DIR_Q|DO_DIR_F|DO_DIR_L)) && (dowhat&(DO_TOATARI|DO_TOUNIX)) && !pipe_name )
         {
-            if (atari_name || unix_name)
-            {
-                fprintf(stderr, "Have to specify a -t or -f to copy a file\n");
-                if (!(dowhat&DO_QUIETLY)) help_him();
-                return 5;
-            }
-        }
-        if ((dowhat&DO_DIR) && unix_name && unix_name[0] == '-') dowhat &= ~DO_DIR;
-        if ( !(dowhat&(DO_DIR|DO_DIR_Q|DO_DIR_F|DO_DIR_L)) && (dowhat&(DO_TOATARI|DO_TOUNIX)) && !atari_name && !unix_name )
-        {
-            printf("With a -t or -u, you also have to provide a filename with one or both 'a=xx' and 'u=xx'\n);");
+            printf("With a --to_atari or --to_unix, you also have to provide a command filename via --command=xxx\n);");
             return 1;
         }
         memset(&tpu, 0, sizeof(tpu));
@@ -1858,7 +1720,7 @@ int main(int argc, char *argv[])
         tvol.v.virt = "/d0";
         tvol.type = PARSE_TYPE_VOL;
         puv = &tvol;
-        tpu.f.unix_name = unix_name;
+        tpu.f.unix_name = NULL;
         tpu.f.game_name = atari_name;
         if ((dowhat&(DO_TOUNIX|DO_TOATARI)) || (dowhat&DO_DELETE))
         {

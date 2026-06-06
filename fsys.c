@@ -5589,7 +5589,7 @@ static int proc_jou_file(FsysVolume *vol)
 static void fsys_qmount(QioIOQ *ioq)
 {
     FsysQio *qio;
-    FsysHomeBlock17 *hb;
+    FsysHomeBlock *hbPtr;
     FsysHeader *hdr;
     FsysRamFH *rfh;
     FsysRamRP *rrp;
@@ -5720,12 +5720,15 @@ static void fsys_qmount(QioIOQ *ioq)
 
         case MOUNT_CK_HOME: {
                 uint32_t cs;
-                hb = (FsysHomeBlock17 *)vol->buff;
+				FsysHomeBlock10 *hb0Ptr;
+                hbPtr = (FsysHomeBlock *)vol->buff;
+				hb0Ptr = (FsysHomeBlock10 *)vol->buff;
                 ulp = vol->buff;
-                for (cs=0, ii=0; ii < 128; ++ii) cs += *ulp++; /* checksum the home block */
+                for (cs=0, ii=0; ii < BYTES_PER_SECTOR/4; ++ii)
+					cs += *ulp++;	 /* checksum the home block */
                 if (cs ||           /* checksum is expected to be 0 */
                     QIO_ERR_CODE(ioq->iostatus) ||  /* no errors are expected or accepted */
-                    hb->id != FSYS_ID_HOME)   /* block is wrong kind */
+                    hbPtr->id != FSYS_ID_HOME)   /* block is wrong kind */
                 {
                     ++vol->substate;
                     if (vol->substate < FSYS_MAX_ALTS)
@@ -5746,42 +5749,70 @@ static void fsys_qmount(QioIOQ *ioq)
                     continue;
                 }
                 if (vol->substate > 0) USED_ALT();
-                if (hb->hb_major != FSYS_VERSION_HB_MAJOR ||    /* sorry, can't abide it */
-#if !FSYS_READ_ONLY && !(FSYS_OPTIONS&FSYS_FEATURES_JOURNAL)
-                    hb->hb_size > sizeof(FsysHomeBlock) ||  /* if previously journalled, don't allow it */
-#endif
-                    hb->fh_major != FSYS_VERSION_FH_MAJOR ||
-                    hb->fh_size != sizeof(FsysHeader) ||
-                    hb->rp_major != FSYS_VERSION_RP_MAJOR ||
-                    hb->rp_size != sizeof(FsysRetPtr) ||
-                    hb->cluster != FSYS_CLUSTER_SIZE ||
-                    hb->maxalts != FSYS_MAX_ALTS)
+                if (   hbPtr->hb_major != FSYS_VERSION_HB_MAJOR    /* sorry, can't abide it */
+					|| hbPtr->hb_minor < 1
+					|| hbPtr->hb_minor > FSYS_VERSION_HB_MINOR
+					|| hbPtr->hb_size < (int)sizeof(FsysHomeBlock10)
+					|| hbPtr->hb_size > (int)sizeof(FsysHomeBlock)
+                    || hbPtr->fh_major != FSYS_VERSION_FH_MAJOR
+                    || hbPtr->fh_size != sizeof(FsysHeader)
+                    || hbPtr->rp_major != FSYS_VERSION_RP_MAJOR
+                    || hbPtr->rp_size != sizeof(FsysRetPtr)
+                    || hbPtr->cluster != FSYS_CLUSTER_SIZE
+                    || hbPtr->maxalts != FSYS_MAX_ALTS)
                 {
                     vol->status = FSYS_MOUNT_VERSERR;
                     goto clean_up;
                 }
-                memcpy(vol->index_lbas, hb->index, sizeof(U32)*FSYS_MAX_ALTS);
-				vol->hb_major = hb->hb_major;
-				vol->hb_minor = hb->hb_minor;
-				vol->fh_major = hb->fh_major;
-				vol->fh_minor = hb->fh_minor;
-				vol->rp_major = hb->rp_major;
-				vol->rp_minor = hb->rp_minor;
-				if ( hb->hb_minor >= 7 )
+				if ( hbPtr->hb_size == (int)sizeof(FsysHomeBlock10) )
 				{
-					FsysHomeBlock17 *hb17 = (FsysHomeBlock17 *)hb;
-#if FSYS_INCLUDE_BOOT_MARKERS
-					memcpy(vol->boot_lbas[0], hb17->boot, sizeof(U32)*FSYS_MAX_ALTS);
-					memcpy(vol->boot_lbas[1], hb17->boot1, 3*sizeof(U32)*FSYS_MAX_ALTS);
-#endif
-#if (FSYS_OPTIONS&FSYS_FEATURES_JOURNAL)
-					if ( (hb17->features&FSYS_FEATURES_JOURNAL) )
-						memcpy(vol->journ_lbas, hb17->journal, sizeof(U32) * FSYS_MAX_ALTS);
-#endif
-					if (hb17->max_lba)
-						vol->maxlba = hb17->max_lba; /* adjust our maxlba from value in home block */
+					memcpy(vol->index_lbas, hb0Ptr->index, sizeof(U32) * FSYS_MAX_ALTS);
+					vol->hb_major = hb0Ptr->hb_major;
+					vol->hb_minor = hb0Ptr->hb_minor;
+					vol->fh_major = hb0Ptr->fh_major;
+					vol->fh_minor = hb0Ptr->fh_minor;
+					vol->rp_major = hb0Ptr->rp_major;
+					vol->rp_minor = hb0Ptr->rp_minor;
+					vol->features = hb0Ptr->features;       /* remember the features with which this fs was created */
 				}
-                vol->features = hb->features;       /* remember the features with which this fs was created */
+				else
+				{
+					memcpy(vol->index_lbas, hbPtr->index, sizeof(U32) * FSYS_MAX_ALTS);
+					vol->hb_major = hbPtr->hb_major;
+					vol->hb_minor = hbPtr->hb_minor;
+					vol->fh_major = hbPtr->fh_major;
+					vol->fh_minor = hbPtr->fh_minor;
+					vol->rp_major = hbPtr->rp_major;
+					vol->rp_minor = hbPtr->rp_minor;
+					if ( hbPtr->hb_minor >= 3 )
+					{
+						vol->features = hbPtr->features;       /* remember the features with which this fs was created */
+#if FSYS_INCLUDE_BOOT_MARKERS
+						memcpy(vol->boot_lbas[0], hbPtr->boot, sizeof(U32)*FSYS_MAX_ALTS);
+#endif
+						if (hbPtr->max_lba)
+							vol->maxlba = hbPtr->max_lba; /* adjust our maxlba from value in home block */
+						if ( hbPtr->hb_minor >= 4 )
+						{
+						}
+						if ( hbPtr->hb_minor >= 5 )
+						{
+						}
+						if ( hbPtr->hb_minor >= 6 )
+						{
+#if FSYS_INCLUDE_BOOT_MARKERS
+							memcpy(vol->boot_lbas[1], hbPtr->boot1, 3*sizeof(U32)*FSYS_MAX_ALTS);
+#endif
+						}
+						if ( hbPtr->hb_minor >= 7 )
+						{
+#if (FSYS_OPTIONS&FSYS_FEATURES_JOURNAL)
+							if ( (hbPtr->features&FSYS_FEATURES_JOURNAL) )
+								memcpy(vol->journ_lbas, hbPtr->journal, sizeof(U32) * FSYS_MAX_ALTS);
+#endif
+						}
+					}
+				}
                 vol->substate = 0;
                 vol->state = MOUNT_RD_FH;       /* goto to next state */
 #if (FSYS_OPTIONS&FSYS_FEATURES_JOURNAL) && !FSYS_READ_ONLY
@@ -6556,7 +6587,7 @@ static void hb_rdr(QioIOQ *mioq)
                 ulp = (U32 *)&hb->hbu.homeblk;
                 cs = 0;
                 for (max=0; max < BYTPSECT/4; ++max) cs += *ulp++;
-				if ( cs || (hb->hbu.homeblk.hb17.id != FSYS_ID_HOME) || QIO_ERR_CODE(sts) )
+				if ( cs || (hb->hbu.homeblk.id != FSYS_ID_HOME) || QIO_ERR_CODE(sts) )
                 {
                     if (++hb->copy >= FSYS_MAX_ALTS)
                     {
@@ -7042,7 +7073,7 @@ typedef struct
 #if FSYS_USE_PARTITION_TABLE
     DOSBootSect bootsect;   /* place to deposit boot sector */
 #endif    
-    FsysHomeBlock17 *hb;
+    FsysHomeBlock *hbPtr;
     FsysHeader ihdr, fhdr, rhdr;
 #if (FSYS_FEATURES&FSYS_FEATURES_JOURNAL)
     FsysHeader jhdr;
@@ -7060,55 +7091,117 @@ typedef struct
 
 static void compute_home_blocks(FsysFinit *fin)
 {
-    FsysHomeBlock17 *hb;
+    FsysHomeBlock *hbPtr;
+	FsysHomeBlock10 *hb0Ptr;
     FsysInitVol *iv;
     int ii;
     uint32_t sa, *tmp;
 
-    hb = fin->hb;
+    hbPtr = fin->hbPtr;
+	hb0Ptr = (FsysHomeBlock10 *)hbPtr;
     iv = &fin->iv;
-    hb->id = FSYS_ID_HOME;
-    hb->hb_minor = FSYS_VERSION_HB_MINOR;
-    hb->hb_major = FSYS_VERSION_HB_MAJOR;
-    hb->hb_size = sizeof(FsysHomeBlock);
-    hb->fh_minor = FSYS_VERSION_FH_MINOR;
-    hb->fh_major = FSYS_VERSION_FH_MAJOR;
-    hb->fh_size = sizeof(FsysHeader);
-    hb->fh_ptrs = FSYS_MAX_FHPTRS;
+    hbPtr->id = FSYS_ID_HOME;
+	if ( iv->hb_major )
+	{
+		hbPtr->hb_major = iv->hb_major;
+		switch ((hbPtr->hb_minor=iv->hb_minor))
+		{
+		case 0:
+			hbPtr->hb_minor = 1;
+			hbPtr->hb_size = sizeof(FsysHomeBlock10);
+			break;
+		case 1:
+			hbPtr->hb_size = sizeof(FsysHomeBlock11);
+			break;
+		case 2:
+			hbPtr->hb_size = sizeof(FsysHomeBlock12);
+			break;
+		case 3:
+			hbPtr->hb_size = sizeof(FsysHomeBlock13);
+			break;
+		case 4:
+			hbPtr->hb_size = sizeof(FsysHomeBlock14);
+			break;
+		case 5:
+			hbPtr->hb_size = sizeof(FsysHomeBlock15);
+			break;
+		case 6:
+			hbPtr->hb_size = sizeof(FsysHomeBlock16);
+			break;
+		default:
+			hbPtr->hb_minor = 7;
+			/* fall through */
+		case 7:
+			hbPtr->hb_size = sizeof(FsysHomeBlock);
+			break;
+		}
+	}
+	else
+	{
+		hbPtr->hb_minor = FSYS_VERSION_HB_MINOR;
+		hbPtr->hb_major = FSYS_VERSION_HB_MAJOR;
+		hbPtr->hb_size = sizeof(FsysHomeBlock);
+	}
+    hbPtr->fh_minor = FSYS_VERSION_FH_MINOR;
+    hbPtr->fh_major = FSYS_VERSION_FH_MAJOR;
+    hbPtr->fh_size = sizeof(FsysHeader);
+    hbPtr->fh_ptrs = FSYS_MAX_FHPTRS;
 #if (FSYS_FEATURES&FSYS_FEATURES_EXTENSION_HEADER)
-    hb->efh_minor = FSYS_VERSION_EFH_MINOR;
-    hb->efh_major = FSYS_VERSION_EFH_MAJOR;
-    hb->efh_size = sizeof(FsysEHeader);
-    hb->efh_ptrs = FSYS_MAX_EFHPTRS;
+    hbPtr->efh_minor = FSYS_VERSION_EFH_MINOR;
+    hbPtr->efh_major = FSYS_VERSION_EFH_MAJOR;
+    hbPtr->efh_size = sizeof(FsysEHeader);
+    hbPtr->efh_ptrs = FSYS_MAX_EFHPTRS;
 #else
-    hb->efh_minor = 0;
-    hb->efh_major = 0;
-    hb->efh_size = 0;
-    hb->efh_ptrs = 0;
+    hbPtr->efh_minor = 0;
+    hbPtr->efh_major = 0;
+    hbPtr->efh_size = 0;
+    hbPtr->efh_ptrs = 0;
 #endif
-    hb->rp_minor = FSYS_VERSION_RP_MINOR;
-    hb->rp_major = FSYS_VERSION_RP_MAJOR;
-    hb->rp_size = sizeof(FsysRetPtr);
-    hb->cluster = FSYS_CLUSTER_SIZE;
-    hb->maxalts = FSYS_MAX_ALTS;
+    hbPtr->rp_minor = FSYS_VERSION_RP_MINOR;
+    hbPtr->rp_major = FSYS_VERSION_RP_MAJOR;
+    hbPtr->rp_size = sizeof(FsysRetPtr);
+    hbPtr->cluster = FSYS_CLUSTER_SIZE;
+    hbPtr->maxalts = FSYS_MAX_ALTS;
+	if ( hbPtr->hb_size == (int)sizeof(FsysHomeBlock10) )
+	{
 #if defined(HAVE_TIME) && HAVE_TIME
-    hb->atime = hb->ctime = hb->mtime = (uint32_t)time(0);
+		hb0Ptr->atime = hb0Ptr->ctime = hb0Ptr->mtime = (uint32_t)time(0);
 #endif
-    hb->btime = 0;
-    hb->options = FSYS_OPTIONS;
-    hb->features = FSYS_FEATURES;
-    for (ii=0; ii < FSYS_MAX_ALTS; ++ii)
-    {
-        hb->index[ii] = fin->ilbas[ii];
+		hb0Ptr->btime = 0;
+		hb0Ptr->options = FSYS_OPTIONS;
+		hb0Ptr->features = FSYS_FEATURES&~FSYS_FEATURES_JOURNAL;
+		for (ii=0; ii < FSYS_MAX_ALTS; ++ii)
+		{
+			hb0Ptr->index[ii] = fin->ilbas[ii];
+		}
+		for (tmp=(uint32_t *)hb0Ptr, sa=0, ii=0; ii < BYTPSECT/4; ++ii)
+			sa += *tmp++;
+		hb0Ptr->chksum = 0-sa;
+	}
+	else
+	{
+#if defined(HAVE_TIME) && HAVE_TIME
+		hbPtr->atime = hbPtr->ctime = hbPtr->mtime = (uint32_t)time(0);
+#endif
+		hbPtr->btime = 0;
+		hbPtr->options = FSYS_OPTIONS;
+		hbPtr->features = FSYS_FEATURES;
+		if ( hbPtr->hb_minor < FSYS_VERSION_HB_MINOR )
+			hbPtr->features &= ~FSYS_FEATURES_JOURNAL;
+		for ( ii = 0; ii < FSYS_MAX_ALTS; ++ii )
+		{
+			hbPtr->index[ii] = fin->ilbas[ii];
 #if (FSYS_FEATURES&FSYS_FEATURES_JOURNAL)
-        hb->journal[ii] = fin->jlbas[ii];
+			hbPtr->journal[ii] = fin->jlbas[ii];
 #endif
-    }
-    hb->max_lba = iv->max_lba;
-    hb->hb_range = iv->hb_range;
-    hb->def_extend = iv->def_extend;
-    for (tmp=(uint32_t *)hb, sa=0, ii=0; ii < BYTPSECT/4; ++ii) sa += *tmp++;
-    hb->chksum = 0-sa;
+		}
+		hbPtr->max_lba = iv->max_lba;
+		hbPtr->hb_range = iv->hb_range;
+		hbPtr->def_extend = iv->def_extend;
+		for (tmp=(uint32_t *)hbPtr, sa=0, ii=0; ii < BYTPSECT/4; ++ii)
+			sa += *tmp++;
+		hbPtr->chksum = 0-sa;
+	}
     return;
 }
 
@@ -7152,8 +7245,8 @@ static void init_file_system(QioIOQ *ioq)
                     sts = FSYS_INITFS_NOMEM;
                     goto initfs_error;
                 }
-                fin->hb = (FsysHomeBlock17 *)QIOcalloc(BYTPSECT, 1);
-                if (!fin->hb)
+                fin->hbPtr = (FsysHomeBlock *)QIOcalloc(BYTPSECT, 1);
+                if (!fin->hbPtr)
                 {
                     sts = FSYS_INITFS_NOMEM;
                     QIOfree(fin->fake_free);
@@ -7258,7 +7351,7 @@ static void init_file_system(QioIOQ *ioq)
                     if (fsys_mkalloc( &freet )) goto no_free;
 
 #if (FSYS_FEATURES&FSYS_FEATURES_JOURNAL)
-                    if (iv->journal_sectors)
+					if ( iv->journal_sectors )
                     {
                         freet.request = 1;
                         freet.reply = &fin->freep;
@@ -7336,7 +7429,7 @@ static void init_file_system(QioIOQ *ioq)
         case INIT_WRITE_HOME:
             /* write a home block */
             fin->ramrp.rptrs = &fin->tmprp;
-            fin->q.buff = (U8*)fin->hb;
+            fin->q.buff = (U8*)fin->hbPtr;
             fin->q.sector = FSYS_HB_ALG(fin->substate, iv->hb_range);
             fin->q.u_len = BYTPSECT;
             fin->state = INIT_WRITE_INDEX_FH;
@@ -7523,7 +7616,7 @@ static void init_file_system(QioIOQ *ioq)
     QIOfree(fin->fake_free);
     QIOfree(fin->index);
     QIOfree(fin->dir);
-    QIOfree(fin->hb);
+    QIOfree(fin->hbPtr);
     fin->status = sts;
     fin->state = 0;
     ioq = fin->q.callers_ioq;
@@ -9402,7 +9495,18 @@ int fsys_qinitfs(QioIOQ *uioq, const char *what, FsysInitVol *his)
     if (!mine->def_extend) mine->def_extend = FSYS_DEFAULT_EXTEND;
     if (!mine->hb_range) mine->hb_range = FSYS_HB_RANGE;
 #if 1 && (FSYS_FEATURES&FSYS_OPTIONS&FSYS_FEATURES_JOURNAL)
-    if (!mine->journal_sectors) mine->journal_sectors = FSYS_JOURNAL_FILESIZE;
+	if ( (       mine->hb_major > FSYS_VERSION_HB_MAJOR
+		  || (   mine->hb_major == FSYS_VERSION_HB_MAJOR
+			  && mine->hb_minor >= FSYS_VERSION_HB_MINOR
+			 )
+		 )
+	   )
+	{
+		if (!mine->journal_sectors)
+			mine->journal_sectors = FSYS_JOURNAL_FILESIZE;
+	}
+	else
+		mine->journal_sectors = 0;
 #endif
     oioq->complete = initfs_compl;
     oioq->user = (void *)0;

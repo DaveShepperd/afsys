@@ -3,8 +3,7 @@
 	Version="10.0"
 	VendorName="SlickEdit"
 	TemplateName="GNU C/C++"
-	WorkingDir="."
-	BuildSystem="vsbuild">
+	WorkingDir=".">
 	<Config
 		Name="Debug"
 		Type="gnuc"
@@ -23,7 +22,7 @@
 				OutputExts="*.o"
 				SaveOption="SaveCurrent"
 				RunFromDir="%rw">
-				<Exec CmdLine='g++ -c %xup %defd -g -o "%bd%n%oe" %i %f'/>
+				<Exec CmdLine='gcc -c %xup -ansi %defd -g -o "%bd%n%oe" %i %f'/>
 			</Target>
 			<Target
 				Name="Link"
@@ -34,27 +33,25 @@
 				Deletable="0"
 				SaveOption="SaveCurrent"
 				RunFromDir="%rw">
-				<Exec CmdLine='g++ %xup -g -o "%o" %objs'/>
+				<Exec CmdLine='gcc %xup -g -o "%o" %objs'/>
 			</Target>
 			<Target
 				Name="Build"
 				MenuCaption="&amp;Build"
-				Dialog="_gnuc_options_form Compile"
 				CaptureOutputWith="ProcessBuffer"
 				Deletable="0"
 				SaveOption="SaveWorkspaceFiles"
 				RunFromDir="%rw">
-				<Exec CmdLine='"%(VSLICKBIN1)vsbuild" "%w" "%r" -t build'/>
+				<Exec CmdLine="make"/>
 			</Target>
 			<Target
 				Name="Rebuild"
 				MenuCaption="&amp;Rebuild"
-				Dialog="_gnuc_options_form Compile"
 				CaptureOutputWith="ProcessBuffer"
 				Deletable="0"
 				SaveOption="SaveWorkspaceFiles"
 				RunFromDir="%rw">
-				<Exec CmdLine='"%(VSLICKBIN1)vsbuild" "%w" "%r" -t rebuild'/>
+				<Exec CmdLine=""/>
 			</Target>
 			<Target
 				Name="Debug"
@@ -95,13 +92,45 @@
 					Type="Slick-C"/>
 			</Target>
 		</Menu>
+		<Rules Name="Compile">
+			<Rule
+				InputExts="*.ada"
+				OutputExts="*.o"
+				LinkObject="1">
+				<Exec CmdLine='gnat -g -c -o "%bd%n.o" "%f"'/>
+			</Rule>
+			<Rule
+				InputExts="*.adb"
+				OutputExts="*.o"
+				LinkObject="1">
+				<Exec CmdLine='gnat -g -c -o "%bd%n.o" "%f"'/>
+			</Rule>
+			<Rule
+				InputExts="*.f"
+				OutputExts="*.o"
+				LinkObject="1">
+				<Exec CmdLine='gfortran -c -g -o "%bd%n.o" "%f"'/>
+			</Rule>
+			<Rule
+				InputExts="*.f90"
+				OutputExts="*.o"
+				LinkObject="1">
+				<Exec CmdLine='gfortran -c -g -o "%bd%n.o" "%f"'/>
+			</Rule>
+			<Rule
+				InputExts="*.d"
+				OutputExts="*.o"
+				LinkObject="1">
+				<Exec CmdLine='gdc -c -g -o "%bd%n.o" "%f"'/>
+			</Rule>
+		</Rules>
 		<List Name="GNUC Options">
 			<Item
 				Name="LinkerOutputType"
 				Value="Executable"/>
 		</List>
 		<Includes>
-			<Include Dir="../afsys_os"/>
+			<Include Dir="."/>
 		</Includes>
 		<Libs PreObjects="0"/>
 	</Config>
@@ -123,7 +152,7 @@
 				OutputExts="*.o"
 				SaveOption="SaveCurrent"
 				RunFromDir="%rw">
-				<Exec CmdLine='g++ -c %xup %defd -o "%bd%n%oe" %i %f'/>
+				<Exec CmdLine='gcc -c %xup -ansi %defd -o "%bd%n%oe" %i %f'/>
 			</Target>
 			<Target
 				Name="Link"
@@ -134,27 +163,25 @@
 				Deletable="0"
 				SaveOption="SaveCurrent"
 				RunFromDir="%rw">
-				<Exec CmdLine='g++ %xup -o "%o" %objs'/>
+				<Exec CmdLine='gcc %xup -o "%o" %objs'/>
 			</Target>
 			<Target
 				Name="Build"
 				MenuCaption="&amp;Build"
-				Dialog="_gnuc_options_form Compile"
 				CaptureOutputWith="ProcessBuffer"
 				Deletable="0"
 				SaveOption="SaveWorkspaceFiles"
 				RunFromDir="%rw">
-				<Exec CmdLine='"%(VSLICKBIN1)vsbuild" "%w" "%r" -t build'/>
+				<Exec CmdLine="make"/>
 			</Target>
 			<Target
 				Name="Rebuild"
 				MenuCaption="&amp;Rebuild"
-				Dialog="_gnuc_options_form Compile"
 				CaptureOutputWith="ProcessBuffer"
 				Deletable="0"
 				SaveOption="SaveWorkspaceFiles"
 				RunFromDir="%rw">
-				<Exec CmdLine='"%(VSLICKBIN1)vsbuild" "%w" "%r" -t rebuild'/>
+				<Exec CmdLine=""/>
 			</Target>
 			<Target
 				Name="Debug"
@@ -195,30 +222,57 @@
 					Type="Slick-C"/>
 			</Target>
 		</Menu>
+		<Rules Name="Compile">
+			<Rule
+				InputExts="*.ada"
+				OutputExts="*.o"
+				LinkObject="1">
+				<Exec CmdLine='gnat -O -c -o "%bd%n.o" "%f"'/>
+			</Rule>
+			<Rule
+				InputExts="*.adb"
+				OutputExts="*.o"
+				LinkObject="1">
+				<Exec CmdLine='gnat -O -c -o "%bd%n.o" "%f"'/>
+			</Rule>
+			<Rule
+				InputExts="*.f"
+				OutputExts="*.o"
+				LinkObject="1">
+				<Exec CmdLine='gfortran -O -g -o "%bd%n.o" "%f"'/>
+			</Rule>
+			<Rule
+				InputExts="*.f90"
+				OutputExts="*.o"
+				LinkObject="1">
+				<Exec CmdLine='gfortran -O -g -o "%bd%n.o" "%f"'/>
+			</Rule>
+			<Rule
+				InputExts="*.d"
+				OutputExts="*.o"
+				LinkObject="1">
+				<Exec CmdLine='gdc -c -g -o "%bd%n.o" "%f"'/>
+			</Rule>
+		</Rules>
 		<List Name="GNUC Options">
 			<Item
 				Name="LinkerOutputType"
 				Value="Executable"/>
 		</List>
-		<Includes>
-			<Include Dir="../afsys_os"/>
-		</Includes>
+		<Includes/>
 		<Libs PreObjects="0"/>
 	</Config>
 	<Files>
 		<Folder
 			Name="Source Files"
-			Filters="*.c;*.C;*.cc;*.cpp;*.cp;*.cxx;*.c++;*.prg;*.pas;*.dpr;*.asm;*.s;*.bas;*.java;*.cs;*.sc;*.e;*.cob;*.html;*.rc;*.tcl;*.py;*.pl;*.d"
-			GUID="{91C7C37B-5FA6-46A7-A954-8AEA6C313359}">
+			Filters="*.c;*.C;*.cc;*.cpp;*.cp;*.cxx;*.c++;*.prg;*.pas;*.dpr;*.asm;*.s;*.bas;*.java;*.cs;*.sc;*.scala;*.e;*.cob;*.html;*.rc;*.tcl;*.py;*.pl;*.d;*.m;*.mm;*.go;*.groovy;*.gsh"
+			GUID="{F3FB5770-CA88-4FCF-A594-284F63AEFFA6}">
 			<F N="afsys.c"/>
 			<F N="afsys_dir.c"/>
 			<F N="fsys.c"/>
-			<F N="fsys_ide.c"/>
 			<F N="fsysck.c"/>
 			<F N="fsysck_dir.c"/>
 			<F N="h_hdparse.c"/>
-			<F N="lin_fsys.c"/>
-			<F N="lin_idetest.c"/>
 			<F N="mkjourn.c"/>
 			<F N="mkjourn_dir.c"/>
 			<F N="qio.c"/>
@@ -228,19 +282,16 @@
 		</Folder>
 		<Folder
 			Name="Header Files"
-			Filters="*.h;*.H;*.hh;*.hpp;*.hxx;*.inc;*.sh;*.cpy;*.if"
-			GUID="{745C14D8-D1A8-4D1A-9977-B91354962A3D}">
+			Filters="*.h;*.H;*.hh;*.hpp;*.hxx;*.h++;*.inc;*.sh;*.cpy;*.if"
+			GUID="{A5D639F5-D925-4BF5-B06B-8EBC3395BE34}">
 			<F N="any_proto.h"/>
 			<F N="config.h"/>
 			<F N="fsys.h"/>
 			<F N="h_hdparse.h"/>
 			<F N="i86_proto.h"/>
-			<F N="lindefs.h"/>
 			<F N="nsprintf.h"/>
 			<F N="os_proto.h"/>
-			<F N="phx_proto.h"/>
 			<F N="qio.h"/>
-			<F N="qio_elst.h"/>
 			<F N="qio_errs.h"/>
 			<F N="reent.h"/>
 			<F N="st_proto.h"/>
@@ -249,24 +300,24 @@
 		<Folder
 			Name="Resource Files"
 			Filters="*.ico;*.cur;*.dlg"
-			GUID="{1538B058-545C-4F4F-83C6-FF42D7E44C81}"/>
+			GUID="{4864F026-52FE-46AF-8868-828857534557}"/>
 		<Folder
 			Name="Bitmaps"
 			Filters="*.bmp"
-			GUID="{31851832-5742-495E-8367-9F062665DF98}"/>
+			GUID="{58F9CC57-9845-42ED-BDBC-3FF273B3EA3C}"/>
 		<Folder
 			Name="Other Files"
 			Filters=""
-			GUID="{134E7C21-F2A1-4F6F-A8F0-3915B7F1AFCE}">
+			GUID="{029224B7-086C-4606-8208-5B923ED9815A}">
 			<F N="config.mac"/>
 			<F N="constants.mac"/>
 			<F N="def_pp.mac"/>
+			<F N="LICENSE.txt"/>
 			<F
 				N="Makefile"
 				Type="Makefile"/>
 			<F N="pptypes.mac"/>
+			<F N="README.md"/>
 		</Folder>
 	</Files>
-	<List Name="RTE">
-	</List>
 </Project>

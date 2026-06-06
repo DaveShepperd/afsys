@@ -1,4 +1,4 @@
-# afsys
+# afsys 2.0
 
 Filesystem I/O for Atari Games and Midway Games West game disks and images. (FYI: in 1995 Atari Games was purchased by Midway so Atari Games became Midway Games West and remained
 so until 2003 when Midway Games West closed up shop).
@@ -11,7 +11,8 @@ than it would have otherwise, but I doubt any system survived what it was meant 
 
 >[!NOTE]
 >I've been working on a Linux driver for this Atari/MidwayGames filesystem. It can be found in the repo [mgwfs](https://github.com/daveshepperd/mgwfs.git).
->At this writing, it is readonly and only builds and runs on Fedora 41 and UbuntuLTS24. Someday it may be fully read/write and possibly ported to PiOS.
+>It finally has been updated to be read/write but it does not include all the functions of afsys. Noteably, there's no equivalent to fsck or mkfs. You will have to continue
+>to use afsys for those functions.
 
 In any case, after the place closed up shop, I thought it might be interesting to adapt what the game code used in a Linux environment to be able to read/write old game disks.
 So around 2003 I wrote this program using bits and pieces from game code. Note, in the game the disk I/O was done using threads and was completely async (it used a QIO system
@@ -35,35 +36,58 @@ is made, it too has to start the copy at sector 0 of the disk. I.e. `dd if=/dev/
 
 # Beware
 
-I have learned S.F. Rush (and possibly one other game) were shipped with what was probably the Beta version of the filesystem. The header version is 1.1 for SFRush and the
-version of header I have a record for is 1.7. I have no records of what games shipped with what version of filesystem. I believe what was expected to happen should game images
-need updating, is the whole game would be rebuilt with the latest stuff and the drive re-authored from scratch, so there was never any issue with having different versions of
-filesystems in the field that need updating. I.e. any updates would simply swap the drive with a new one with new s/w. I don't know what will happen if afsys makes updates to
-a game disk with anything other than version 1.7 headers on it. It might work fine on the game or it might not. YMMV. Good luck with it.
+I have learned S.F. Rush (and possibly one other game) were shipped with what was probably the Beta version of the filesystem. The header version shows as 1.1 but it's really 1.0.
+I have no records of what games shipped with what version of filesystem. The only differences between various versions are the contents of the home block. I don't remember if game
+code checks the filesystem version at boot (probably not; it either works or it doesn't). Due to the difference between version 1.0 and 1.1, it is unlikely game code built to expect
+version 1.0 will work with any filesystem greater than that. However, it might be possible for game code built to run with filesystem version 1.1 or greater to work with any
+filesystem having a higher version number. It is not possible for for game code built to use a higher version of filesystem to work with one of a lower version. No backward
+compatibility exists. I've added an optional parameter to the --init[=n] command line option to let you select a filesystem version to create. The [n] can be 0 through 7 with
+the default being 7.
 
 # Examples
 
-Here is a technique one might use to extract all the files off a game disk image. First create an empty directory and cd into it:
+Since the command structure is so esoteric, I believe the best approach is to always use the command file mechanism. That is, have afsys create a command file with all the disk's
+contents already listed in the approprate syntax, edit the resulting command file as necessary, then feed the edited file back to afsys to have it make any requested changes to
+the disk.
 
-`mkdir game_files; cd game_files`
+To that end, this is probably the simplest method to both get the command file and also to extract all the files off a game disk:
 
-Run afsys like this:
-
-`afsys -U disk.img -lf > ../game_files.cmd`
+```
+mkdir game_files
+cd game_files
+afsys --image=<path-to-img> --lf > ../game_files.cmd
+```
 
 Edit `../game_files.cmd` and change the line `DEFAULT UNIX=/d0 GAME=/d0 COPIES=1` to `DEFAULT UNIX=. GAME=/d0 COPIES=1`. Run afsys again:
 
-`afsys -U disk.img -c ../game_files.cmd -u`
+```
+afsys --image=<path-to-img> --command=../game_files.cmd --to_unix
+```
 
 You should find all the files and directories present in the current default directory.
 
-If you want to write an updated file back to the game disk, this ought to work:
+If you want to write an updated tree back to the game disk, this is what to do using your existing game\_files.cmd file:
 
-`afsys -U disk.img -c ../game_files.cmd -t`
+```
+cd game_files
+afsys --image=<path-to-img> --command=../game_files.cmd --to_atari
+```
 
-If for some inexplicable reason you want to create a new game disk image and copy all the game files to the new disk image, this ought to work:
+If for some inexplicable reason you want to create a new game disk image and copy all the game files to the new disk image, this is what to do:
 
-`afsys -U disk.img -c ../game_files.cmd -F -N -t`
+```
+cd game_files
+afsys --image=<path-to-img> --command=../game_files.cmd --init[=n] --no_partition --to_atari
+```
 
-Note with **San Francisco Rush Tournament Edition**, you must use -P instead of -N when also using -F to preserve the partition table that game uses.
+where the optional '=n' on the init argument selects the version of filesystem, from 0 to 7.
+
+To be more precise about that, to initialize a disk suitable for use by the earliest of Atari games (most notably, the earliest version of San Francisco Rush),
+use --init=0. For later versions of S.F.Rush, use init=1. If you have a working disk image of some other game, it would be best to first determine what version
+of homeblock the disk has. Use the --lh command option and observe the Home=1.**v**/<i>zz</i> where the **v** is the version (it will always be between 1 and 7)
+and the <i>zz</i> is the size of the homeblock in bytes. If the numbers are Home=1.**1**/<i>76</i> that really is version 1.**0** and Home=1.**1**/<i>80</i>
+that really is version 1.**1**. For all others, the syntax is Home=1.**v**/<i>zz</i> where **v** is the actual filesystem version. The <i>zz</i> can be ignored.
+
+Note with **San Francisco Rush Tournament Edition**, you must use \-\-partition instead of \-\-no\_partition when also using \-\-init to preserve
+the partition table that game uses.
 
