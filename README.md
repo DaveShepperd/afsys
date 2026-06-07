@@ -24,10 +24,11 @@ from the early 2000's and I've seen some old game code show up on github and oth
 I've only ever built and tested this code on an x86 Linux system (64 bit kernel) and a Raspberry Pi5 (32 bit kernel, version 8). Seems to work without incident. I just recently
 made edits to allow it to build and run properly on a 64 bit kernel. Previously it needed a -m32 option on gcc.
 
-It is not an interactive tool. What has to be done is either feed commands to it via a -c option or run it individually for each file to read or write. The syntax for the commands
-is a bit obscure. One way to help find out what you might do is to get a listing of the current disk image in command mode using -lf, edit the result and feed it back via -c.
+It is not an interactive tool. What has to be done is either feed commands to it via a -c option (that is now --cmd=x) or run it individually for each file to read or write
+(that function has been deleted in version 2.0). The syntax for the commands is a bit obscure. One way to help find out what you might do is to get a listing of the current
+disk image in command mode using -lf, edit the result and feed it back via -c.
 
-Sorry, but it's been too long. I don't remember what all the different commands do or what can be done. I never made any documentation on how to work the tool. Probably it's
+Sorry, but it's been too long. I don't remember what all the different command file functions are. I never made any documentation on how to work the tool. Probably it's
 best just to use the tool to replace file(s) with more updated ones or to pick them off the filesystem to see what's in them but otherwise leave things alone on the game disk.
 
 Note, there may or may not be a partition table depending on the game. The Partition table, if there is one, is always found in sector 0 on the disk and the game's filesystem
@@ -37,47 +38,49 @@ is made, it too has to start the copy at sector 0 of the disk. I.e. `dd if=/dev/
 # Beware
 
 I have learned S.F. Rush (and possibly one other game) were shipped with what was probably the Beta version of the filesystem. The header version shows as 1.1 but it's really 1.0.
-I have no records of what games shipped with what version of filesystem. The only differences between various versions are the contents of the home block. I don't remember if game
-code checks the filesystem version at boot (probably not; it either works or it doesn't). Due to the difference between version 1.0 and 1.1, it is unlikely game code built to expect
-version 1.0 will work with any filesystem greater than that. However, it might be possible for game code built to run with filesystem version 1.1 or greater to work with any
-filesystem having a higher version number. It is not possible for for game code built to use a higher version of filesystem to work with one of a lower version. No backward
-compatibility exists. I've added an optional parameter to the --init[=n] command line option to let you select a filesystem version to create. The [n] can be 0 through 7 with
-the default being 7.
+The details of this is likely the result of hurried production without a clear release cycle as was prevelent at the time. So the version 1.0 filesystem was not actuall released, it
+much more likley escaped. I have no records of what games shipped with what version of filesystem. The only differences between various filesystem versions are the contents of the home block. I don't remember if game's boot code checks the filesystem version (probably not; it either will work or it won't; if not, tought Mc Noogies). Due to the difference between
+version 1.0 and 1.1, it is impossible any game code built to expect version 1.0 will work with any filesystem greater than that. However, it might be possible for game code built
+to run with filesystem version 1.1 or greater to work with any filesystem having a higher version number. At least it will boot and sort of run. It is not likely for game code built
+to use a higher version of filesystem will work with one of a lower version. Backward compatibility was not something coded for.
+
+I've added an optional parameter to the --init[=n] command line option to let you select a filesystem version to create. The [n] can be 0 through 7 with
+the default being 7. In other words, because of the differences, it is impossible for any game built to run with version filesystem 1.0 will work with any
+filesystem initialized to versions 1.1 or higher.
 
 # Examples
 
-Since the command structure is so esoteric, I believe the best approach is to always use the command file mechanism. That is, have afsys create a command file with all the disk's
-contents already listed in the approprate syntax, edit the resulting command file as necessary, then feed the edited file back to afsys to have it make any requested changes to
-the disk.
+Since the command structure is so esoteric, I believe the best approach is to always use the command file mechanism and I've enforced that with version 2.0 of this tool
+by changing the command lines arguments to limit the options to those only availble via the command line. That is, for the best results, have afsys create a command file
+with all the disk's contents already listed in the approprate syntax, edit the resulting command file as necessary, adding or deleting the files/directories as necessary
+then feed the edited file back to afsys to have it make the game disk match what is specified in the command file.
 
 To that end, this is probably the simplest method to both get the command file and also to extract all the files off a game disk:
 
 ```
+rm -rf game_files
 mkdir game_files
-cd game_files
-afsys --image=<path-to-img> --lf > ../game_files.cmd
+(cd game_files;afsys --image=<path-to-img> --lf > ../game_files.cmd)
 ```
 
-Edit `../game_files.cmd` and change the line `DEFAULT UNIX=/d0 GAME=/d0 COPIES=1` to `DEFAULT UNIX=. GAME=/d0 COPIES=1`. Run afsys again:
+Edit `game_files.cmd` and change the line `DEFAULT UNIX=/d0 GAME=/d0 COPIES=1` to `DEFAULT UNIX=. GAME=/d0 COPIES=1`. Run afsys again:
 
 ```
-afsys --image=<path-to-img> --command=../game_files.cmd --to_unix
+(cd game_files;afsys --image=<path-to-img> --command=../game_files.cmd --to_unix)
 ```
 
-You should find all the files and directories present in the current default directory.
+You should find all the files and directories present in the game\_files directory.
 
 If you want to write an updated tree back to the game disk, this is what to do using your existing game\_files.cmd file:
 
 ```
-cd game_files
-afsys --image=<path-to-img> --command=../game_files.cmd --to_atari
+(cd game_files;afsys --image=<path-to-img> --command=../game_files.cmd --to_atari)
 ```
 
 If for some inexplicable reason you want to create a new game disk image and copy all the game files to the new disk image, this is what to do:
 
 ```
-cd game_files
-afsys --image=<path-to-img> --command=../game_files.cmd --init[=n] --no_partition --to_atari
+(cd game_files;afsys --image=<path-to-img> --command=../game_files.cmd --init[=n] --no_partition --to_atari)
 ```
 
 where the optional '=n' on the init argument selects the version of filesystem, from 0 to 7.
