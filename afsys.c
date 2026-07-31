@@ -1706,8 +1706,10 @@ int main(int argc, char *argv[])
 				return 4;
 			}
         }
+#if 0	/* Why is this here? */
         if ((dowhat&DO_DIR))
 			dowhat &= ~DO_DIR;
+#endif
         if ( !(dowhat&(DO_DIR|DO_DIR_Q|DO_DIR_F|DO_DIR_L)) && (dowhat&(DO_TOATARI|DO_TOUNIX)) && !pipe_name )
         {
             printf("With a --to_atari or --to_unix, you also have to provide a command filename via --command=xxx\n);");

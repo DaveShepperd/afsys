@@ -26,7 +26,7 @@ made edits to allow it to build and run properly on a 64 bit kernel. Previously 
 
 It is not an interactive tool. What has to be done is either feed commands to it via a -c option (that is now --cmd=x) or run it individually for each file to read or write
 (that function has been deleted in version 2.0). The syntax for the commands is a bit obscure. One way to help find out what you might do is to get a listing of the current
-disk image in command mode using -lf, edit the result and feed it back via -c.
+disk image in command mode using --lf, edit the result and feed it back via --cmd=x.
 
 Sorry, but it's been too long. I don't remember what all the different command file functions are. I never made any documentation on how to work the tool. Probably it's
 best just to use the tool to replace file(s) with more updated ones or to pick them off the filesystem to see what's in them but otherwise leave things alone on the game disk.
@@ -38,11 +38,12 @@ is made, it too has to start the copy at sector 0 of the disk. I.e. `dd if=/dev/
 # Beware
 
 I have learned S.F. Rush (and possibly one other game) were shipped with what was probably the Beta version of the filesystem. The header version shows as 1.1 but it's really 1.0.
-The details of this is likely the result of hurried production without a clear release cycle as was prevelent at the time. So the version 1.0 filesystem was not actuall released, it
-much more likley escaped. I have no records of what games shipped with what version of filesystem. The only differences between various filesystem versions are the contents of the home block. I don't remember if game's boot code checks the filesystem version (probably not; it either will work or it won't; if not, tought Mc Noogies). Due to the difference between
-version 1.0 and 1.1, it is impossible any game code built to expect version 1.0 will work with any filesystem greater than that. However, it might be possible for game code built
-to run with filesystem version 1.1 or greater to work with any filesystem having a higher version number. At least it will boot and sort of run. It is not likely for game code built
-to use a higher version of filesystem will work with one of a lower version. Backward compatibility was not something coded for.
+The details of this is likely the result of hurried production without a clear release cycle as was prevelent at the time. So the version 1.0 filesystem was not actually released, it
+much more likley escaped. I have no records of what games shipped with what version of filesystem. The only differences between various filesystem versions are the contents of the
+home block. I don't remember if game's boot code checks the filesystem version (probably not; it either will work or it won't; if not, tough Mc Noogies). Due to the difference between
+filesystem versions 1.0 and 1.1, it is impossible any game code built to expect version 1.0 will work with any filesystem greater than that. However, it might be possible for game
+code built to run with filesystem version 1.1 or greater to work with any filesystem having a higher version number. At least it will boot and sort of run. It is not likely for game
+code built to use a higher version of filesystem will work with one of a lower version. Backward compatibility was not something coded for.
 
 I've added an optional parameter to the --init[=n] command line option to let you select a filesystem version to create. The [n] can be 0 through 7 with
 the default being 7. In other words, because of the differences, it is impossible for any game built to run with version filesystem 1.0 will work with any
@@ -66,7 +67,7 @@ mkdir game_files
 Edit `game_files.cmd` and change the line `DEFAULT UNIX=/d0 GAME=/d0 COPIES=1` to `DEFAULT UNIX=. GAME=/d0 COPIES=1`. Run afsys again:
 
 ```
-(cd game_files;afsys --image=<path-to-img> --command=../game_files.cmd --to_unix)
+(cd game_files;afsys --image=<path-to-img> --cmd=../game_files.cmd --to_unix)
 ```
 
 You should find all the files and directories present in the game\_files directory.
@@ -74,13 +75,13 @@ You should find all the files and directories present in the game\_files directo
 If you want to write an updated tree back to the game disk, this is what to do using your existing game\_files.cmd file:
 
 ```
-(cd game_files;afsys --image=<path-to-img> --command=../game_files.cmd --to_atari)
+(cd game_files;afsys --image=<path-to-img> --cmd=../game_files.cmd --to_atari)
 ```
 
 If for some inexplicable reason you want to create a new game disk image and copy all the game files to the new disk image, this is what to do:
 
 ```
-(cd game_files;afsys --image=<path-to-img> --command=../game_files.cmd --init[=n] --no_partition --to_atari)
+(cd game_files;afsys --image=<path-to-img> --cmd=../game_files.cmd --init[=n] --no_partition --to_atari)
 ```
 
 where the optional '=n' on the init argument selects the version of filesystem, from 0 to 7.
@@ -91,6 +92,6 @@ of homeblock the disk has. Use the --lh command option and observe the Home=1.**
 and the <i>zz</i> is the size of the homeblock in bytes. If the numbers are Home=1.**1**/<i>76</i> that really is version 1.**0** and Home=1.**1**/<i>80</i>
 that really is version 1.**1**. For all others, the syntax is Home=1.**v**/<i>zz</i> where **v** is the actual filesystem version. The <i>zz</i> can be ignored.
 
-Note with **San Francisco Rush Tournament Edition**, you must use \-\-partition instead of \-\-no\_partition when also using \-\-init to preserve
+Note with **San Francisco Rush 2049 Tournament Edition**, you must use \-\-partition instead of \-\-no\_partition when also using \-\-init to preserve
 the partition table that game uses.
 
