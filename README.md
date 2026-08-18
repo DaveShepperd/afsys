@@ -1,4 +1,4 @@
-# afsys 2.0
+# afsys 2.1
 
 Filesystem I/O for Atari Games and Midway Games West game disks and images. (FYI: in 1995 Atari Games was purchased by Midway so Atari Games became Midway Games West and remained
 so until 2003 when Midway Games West closed up shop).
