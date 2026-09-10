@@ -600,6 +600,7 @@ static int mark_home_block( unsigned long time, U32 *lbas, int which_boot, int d
 			bootlbas[jj] = lbas[jj];   
 		}
 	}
+	*cksumPtr = 0;	/* preclear the checksum */
     for (jj=0,cksum=0,lp=(U32*)hbPtr; jj < BYTES_PER_SECTOR/4; ++jj)
     {
         cksum += *lp++;

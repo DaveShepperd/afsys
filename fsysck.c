@@ -31,7 +31,7 @@ const struct st_envar *st_getenv (const char *__name, const struct st_envar *__h
 }
 
 int real_errno;
-U32 __real_eer_rtc;
+VU32 __real_eer_rtc;
 
 int *__errno_location(void) {
     return &real_errno;
@@ -144,7 +144,7 @@ int get_home_block(QioIOQ *ioq, const char *virt) {
 	}
 	gotioq = 1;
     }
-    sts = fsys_gethomeblk(ioq, "/d0", &home_block);
+    sts = fsys_gethomeblk(ioq, "/d0", &home_block, 1);
     while (!sts) sts = ioq->iostatus;
     if (QIO_ERR_CODE(sts)) {
 	sho_qio_err(sts, "Found no valid home blocks:");
@@ -235,7 +235,7 @@ int main(int argc, char *argv[]) {
 	sho_qio_err(sts, "Unable to get home block");
 	return 2;
     }	
-    sts = fsys_mountw("/rd0", "/d0");
+    sts = fsys_mountw("/rd0", "/d0", 1);
     if (QIO_ERR_CODE(sts) && sts != FSYS_MOUNT_MOUNTED) {
     	snprintf(emsg, sizeof(emsg), "Unable to mount /d0 on /rd0");
 	sho_qio_err(sts, emsg);
